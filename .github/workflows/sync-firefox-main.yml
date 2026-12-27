@@ -1,0 +1,22 @@
+name: Sync Firefox main
+
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository == 'Zazen9/Flaricle'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fast-forward main to Mozilla Firefox
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          upstream_sha=$(gh api repos/mozilla-firefox/firefox/git/ref/heads/main --jq .object.sha)
+          fork_ref="repos/$GITHUB_REPOSITORY/git/refs/heads/main"
+          gh api --method PATCH "$fork_ref" -f sha="$upstream_sha" -F force=false --jq .object.sha
