@@ -262,6 +262,20 @@ pub fn is_valid_ipv6_addr(addr: &[u8]) -> bool {
     double_colon && blocks < 8 || !double_colon && blocks == 8
 }
 
+/// Implements the URL Standard's [ends in a number](https://url.spec.whatwg.org/#ends-in-a-number-checker)
+/// check. A decimal label such as `09` selects IPv4 parsing even if parsing later fails.
+#[no_mangle]
+pub extern "C" fn rust_net_host_ends_in_number(host: &nsACString) -> bool {
+    // Ignore exactly one trailing dot: "1." ends in a number, but "1.." does not.
+    let host = host.strip_suffix(b".").unwrap_or(host);
+    let last = host.rsplit(|&byte| byte == b'.').next().unwrap_or_default();
+    match last {
+        // The IPv4 number grammar accepts an empty sequence after the hex prefix.
+        [b'0', b'x' | b'X', digits @ ..] => digits.iter().all(u8::is_ascii_hexdigit),
+        digits => !digits.is_empty() && digits.iter().all(u8::is_ascii_digit),
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn rust_net_is_valid_scheme_char(a_char: u8) -> bool {
     is_valid_scheme_char(a_char)

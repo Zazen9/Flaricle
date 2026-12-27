@@ -18,8 +18,6 @@ int32_t ValidateIPv4Number(const nsACString& host, int32_t bases[4],
                            int32_t dotIndex[3], bool& onlyBase10,
                            int32_t length, bool trailingDot);
 
-bool ContainsOnlyAsciiDigits(const nsDependentCSubstring& input);
-bool ContainsOnlyAsciiHexDigits(const nsDependentCSubstring& input);
 nsresult ParseIPv4Number10(const nsACString& input, uint32_t& number,
                            uint32_t maxNumber);
 }  // namespace mozilla::net::IPv4Parser

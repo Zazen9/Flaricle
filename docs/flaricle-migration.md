@@ -30,6 +30,10 @@ Use `git log --oneline Flaricle..main` to list incoming commits and `git diff --
 
 Make all fork changes directly on `Flaricle`, including documentation, implementation, and upstream adaptations. When integrating a selected upstream revision, merge its exact SHA on `Flaricle`, adapt behavior for replaced modules, and record the upstream commit and regression test for each manual port. Run the affected suites and compare against a build of that same upstream SHA. Preserve merge ancestry so the next comparison starts at the last integrated revision.
 
+## Migrated operations
+
+The URL host classifier `IPv4Parser::EndsInANumber` calls `rust_net_host_ends_in_number` in the existing networking Rust helper. It borrows the host bytes and examines the last label to decide whether the caller should attempt IPv4 parsing. Numeric conversion and normalization remain the responsibility of `NormalizeIPv4`. When integrating changes to Mozilla's classifier, compare them with the Rust implementation and run `./mach gtest TestStandardURL.HostEndsInANumber` plus `./mach test netwerk/test/unit/test_standardurl.js`.
+
 ## Module boundaries
 
 Start with private implementations inside the existing process model. Keep DOM objects, principals, and event-loop ownership on the Gecko side. Move a whole operation across an interface when possible. For example, a restore planner could take an ordered set of tab descriptors and a resource budget and return an ordered restore decision. The browser would still own tabs, dispatch events, and persist session state. This is a proposed seam to validate against real callers and profiles.

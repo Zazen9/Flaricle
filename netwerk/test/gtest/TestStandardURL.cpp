@@ -79,6 +79,20 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, HostEndsInANumber)
+{
+  const char* numeric[] = {"0",           "example.09",   "example.42.", "0x",
+                           "example.0X.", "example.0xfF", "4294967296"};
+  const char* other[] = {"",     ".",           "example",    "42.example",
+                         "42..", "example.0xg", "example.ff", "example.１２"};
+  for (const char* host : numeric) {
+    EXPECT_TRUE(net::IPv4Parser::EndsInANumber(nsCString(host))) << host;
+  }
+  for (const char* host : other) {
+    EXPECT_FALSE(net::IPv4Parser::EndsInANumber(nsCString(host))) << host;
+  }
+}
+
 TEST(TestStandardURL, NormalizeGood)
 {
   nsCString result;
