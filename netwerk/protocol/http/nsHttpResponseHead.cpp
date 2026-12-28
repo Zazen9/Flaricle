@@ -914,18 +914,7 @@ int64_t nsHttpResponseHead::TotalEntitySize() {
   const char* contentRange = mHeaders.PeekHeader(nsHttp::Content_Range);
   if (!contentRange) return mContentLength;
 
-  // Total length is after a slash
-  const char* slash = strrchr(contentRange, '/');
-  if (!slash) return -1;  // No idea what the length is
-
-  slash++;
-  if (*slash == '*') {  // Server doesn't know the length
-    return -1;
-  }
-
-  int64_t size;
-  if (!nsHttp::ParseInt64(slash, &size)) size = UINT64_MAX;
-  return size;
+  return rust_net_range_size(contentRange);
 }
 
 //-----------------------------------------------------------------------------

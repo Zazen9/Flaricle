@@ -102,24 +102,51 @@ fn trim_field_space(field: &[u8]) -> &[u8] {
     &field[start..=end]
 }
 
-fn response_content_length(header: &[u8]) -> Result<i64, nserror::nsresult> {
-    use nserror::{NS_ERROR_ILLEGAL_VALUE, NS_ERROR_NOT_AVAILABLE};
+fn repeated_field(fields: &[u8]) -> Option<&[u8]> {
+    let mut values = fields.split(|&b| b == b',').map(trim_field_space);
+    let first = values.next()?;
+    values.all(|value| value == first).then_some(first)
+}
 
-    // Fetch compares the text of every split value before interpreting the number.
-    let mut values = header.split(|&b| b == b',').map(trim_field_space);
-    let first = values.next().unwrap();
-    if values.any(|value| value != first) {
-        return Err(NS_ERROR_ILLEGAL_VALUE);
+fn comparable_content_length(original: &[u8]) -> &[u8] {
+    let fields = trim_field_space(original);
+    if fields.is_empty() {
+        return original;
     }
+    // Gecko's cross-line comparison ignores one terminal separator.
+    repeated_field(fields.strip_suffix(b",").unwrap_or(fields)).unwrap_or(original)
+}
 
-    // Preserve the native strtoll boundary and leading C whitespace.
-    let number = first.split(|&b| b == 0).next().unwrap();
-    let text = std::str::from_utf8(number).map_err(|_| NS_ERROR_NOT_AVAILABLE)?;
-    text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
+#[no_mangle]
+pub extern "C" fn rust_net_content_lengths_match(left: &nsACString, right: &nsACString) -> bool {
+    comparable_content_length(left) == comparable_content_length(right)
+}
+
+fn nonnegative_decimal(number: &[u8]) -> Option<i64> {
+    std::str::from_utf8(number)
+        .ok()?
+        .trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
         .parse::<i64>()
         .ok()
         .filter(|&n| n >= 0)
-        .ok_or(NS_ERROR_NOT_AVAILABLE)
+}
+
+fn response_content_length(header: &[u8]) -> Result<i64, nserror::nsresult> {
+    // Fetch compares the text of every split value before interpreting the number.
+    let first = repeated_field(header).ok_or(nserror::NS_ERROR_ILLEGAL_VALUE)?;
+    let number = first.split(|&b| b == 0).next().unwrap();
+    nonnegative_decimal(number).ok_or(nserror::NS_ERROR_NOT_AVAILABLE)
+}
+
+fn range_size(header: &[u8]) -> Option<i64> {
+    let slash = header.iter().rposition(|&b| b == b'/')?;
+    nonnegative_decimal(&header[slash + 1..])
+}
+
+/// The caller borrows a NUL-terminated Content-Range value from the header array.
+#[no_mangle]
+pub unsafe extern "C" fn rust_net_range_size(header: *const c_char) -> i64 {
+    range_size(unsafe { CStr::from_ptr(header) }.to_bytes()).unwrap_or(-1)
 }
 
 #[no_mangle]
@@ -138,8 +165,26 @@ pub extern "C" fn rust_net_parse_content_length(
 
 #[cfg(test)]
 mod content_length_tests {
-    use super::response_content_length;
+    use super::{comparable_content_length, range_size, response_content_length};
     use nserror::{NS_ERROR_ILLEGAL_VALUE, NS_ERROR_NOT_AVAILABLE};
+
+    #[test]
+    fn cross_line_comparison() {
+        assert_eq!(comparable_content_length(b" 07, 07, \t"), b"07");
+        for value in [b"07,7".as_slice(), b" 7,8 ", b"7,,", b"  "] {
+            assert_eq!(comparable_content_length(value), value);
+        }
+        assert_eq!(comparable_content_length(b",,"), b"");
+    }
+
+    #[test]
+    fn content_range_total() {
+        assert_eq!(range_size(b"bytes 4-7/20"), Some(20));
+        assert_eq!(range_size(b"legacy/part/ +42"), Some(42));
+        for header in [b"bytes 4-7/*".as_slice(), b"42", b"bytes 4-7/20 "] {
+            assert_eq!(range_size(header), None);
+        }
+    }
 
     #[test]
     fn repeated_values_require_identical_spelling() {

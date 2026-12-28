@@ -98,6 +98,8 @@ Network, synthesized and cached response heads use the Rust status-line parser. 
 
 Response Content-Length parsing compares borrowed header fields in Rust and updates the response head only after a valid length is available. Its unit tests cover repeated values, conflicting spellings, trailing separators and signed integer limits.
 
+Separate Content-Length header lines use a borrowed Rust comparison that preserves spelling and the cross-line trailing-comma rule. Partial responses use the same decimal conversion for the total after the last slash in Content-Range. The native `RepeatedLengthAndRangeTotal` test exercises both through the response head.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

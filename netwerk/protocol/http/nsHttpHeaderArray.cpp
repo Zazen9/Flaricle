@@ -6,6 +6,7 @@
 #include "nsHttpHeaderArray.h"
 
 #include "HttpLog.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsHttpHandler.h"
 #include "nsIHttpHeaderVisitor.h"
 #include "nsURLHelper.h"
@@ -173,19 +174,7 @@ nsresult nsHttpHeaderArray::SetHeaderFromNet(
     // Multiple instances of non-mergeable header received from network
     // - ignore if same value
     if (header == nsHttp::Content_Length) {
-      // Content length header needs special handling.
-      // For e.g. for CL all the below headers evaluates to value of X
-      // Content-Length: X
-      // Content-Length: X, X, X
-      // Content-Length: X \n\r Content-Length: X
-      // remove duplicate values from the header-values for comparison
-
-      nsAutoCString headerValue;
-      RemoveDuplicateHeaderValues(value, headerValue);
-
-      nsAutoCString entryValue;
-      RemoveDuplicateHeaderValues(entry->value, entryValue);
-      if (entryValue != headerValue) {
+      if (!rust_net_content_lengths_match(&value, &entry->value)) {
         // reply may be corrupt/hacked (ex: CLRF injection attacks)
         return NS_ERROR_CORRUPTED_CONTENT;
       }

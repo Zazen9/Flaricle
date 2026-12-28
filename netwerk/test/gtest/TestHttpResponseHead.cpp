@@ -41,6 +41,18 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
   }
 }
 
+TEST(TestHttpResponseHead, RepeatedLengthAndRangeTotal)
+{
+  nsHttpResponseHead head;
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Content-Length: 04, 04"_ns));
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Content-Length: 04"_ns));
+  EXPECT_EQ(4, head.TotalEntitySize());
+  EXPECT_EQ(NS_ERROR_CORRUPTED_CONTENT,
+            head.ParseHeaderLine("Content-Length: 4"_ns));
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Content-Range: bytes 0-3/20"_ns));
+  EXPECT_EQ(20, head.TotalEntitySize());
+}
+
 TEST(TestHttpResponseHead, Bug1636930)
 {
   nsHttpResponseHead head;
