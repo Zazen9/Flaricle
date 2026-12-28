@@ -449,69 +449,27 @@ void AltSvcMapping::Serialize(nsCString& out) {
 AltSvcMapping::AltSvcMapping(nsIDataStorage* storage, int32_t epoch,
                              const nsCString& str)
     : mStorage(storage), mStorageEpoch(epoch) {
-  mValidated = false;
-  nsresult code;
-  char separator = ':';
-
-  // The the do {} while(0) loop acts like try/catch(e){} with the break in
-  // _NS_NEXT_TOKEN
-  do {
-#ifdef _NS_NEXT_TOKEN
-    COMPILER ERROR
-#endif
-#define _NS_NEXT_TOKEN                  \
-  start = idx + 1;                      \
-  idx = str.FindChar(separator, start); \
-  if (idx < 0) break;
-        int32_t start = 0;
-    int32_t idx;
-    idx = str.FindChar(separator, start);
-    if (idx < 0) break;
-    // Be careful, when deserializing new members, add them to the end of this
-    // list.
-    mHttps = Substring(str, start, idx - start).EqualsLiteral("https");
-    _NS_NEXT_TOKEN;
-    mOriginHost = Substring(str, start, idx - start);
-    _NS_NEXT_TOKEN;
-    mOriginPort = Substring(str, start, idx - start).ToInteger(&code);
-    _NS_NEXT_TOKEN;
-    mAlternateHost = Substring(str, start, idx - start);
-    _NS_NEXT_TOKEN;
-    mAlternatePort = Substring(str, start, idx - start).ToInteger(&code);
-    _NS_NEXT_TOKEN;
-    mUsername = Substring(str, start, idx - start);
-    _NS_NEXT_TOKEN;
-    mPrivate = Substring(str, start, idx - start).EqualsLiteral("y");
-    _NS_NEXT_TOKEN;
-    mExpiresAt = Substring(str, start, idx - start).ToInteger(&code);
-    _NS_NEXT_TOKEN;
-    mNPNToken = Substring(str, start, idx - start);
-    _NS_NEXT_TOKEN;
-    mValidated = Substring(str, start, idx - start).EqualsLiteral("y");
-    _NS_NEXT_TOKEN;
-    mStorageEpoch =
-        nsCString(Substring(str, start, idx - start)).ToInteger(&code);
-    _NS_NEXT_TOKEN;
-    mMixedScheme = Substring(str, start, idx - start).EqualsLiteral("y");
-    _NS_NEXT_TOKEN;
-    (void)mOriginAttributes.PopulateFromSuffix(
-        Substring(str, start, idx - start));
-    // The separator after the top window origin is a pipe character since the
-    // origin string can contain colons.
-    separator = '|';
-    _NS_NEXT_TOKEN;
-    // TopWindowOrigin used to be encoded here. Now it's unused.
-    separator = ':';
-    _NS_NEXT_TOKEN;
-    // mIsolated used to be encoded here. Now it's unused.
-    _NS_NEXT_TOKEN;
-    mIsHttp3 = Substring(str, start, idx - start).EqualsLiteral("y");
-    // Add code to deserialize new members here!
-#undef _NS_NEXT_TOKEN
-
+  AltSvcRecordFields fields{};
+  nsAutoCString suffix;
+  const bool complete = rust_net_read_alt_svc(
+      &str, epoch, &fields, &mOriginHost, &mAlternateHost, &mUsername,
+      &mNPNToken, &suffix);
+  mHttps = fields.https;
+  mOriginPort = fields.origin_port;
+  mAlternatePort = fields.alternate_port;
+  mPrivate = fields.private_browsing;
+  mExpiresAt = fields.expires_at;
+  mValidated = fields.validated;
+  mStorageEpoch = fields.storage_epoch;
+  mMixedScheme = fields.mixed_scheme;
+  mIsHttp3 = fields.http3;
+  if (!suffix.IsEmpty()) {
+    (void)mOriginAttributes.PopulateFromSuffix(suffix);
+  }
+  if (complete) {
     MakeHashKey(mHashKey, mHttps ? "https"_ns : "http"_ns, mOriginHost,
                 mOriginPort, mPrivate, mOriginAttributes, mIsHttp3);
-  } while (false);
+  }
 }
 
 AltSvcTransaction::AltSvcTransaction(nsHttpConnectionInfo* ci,

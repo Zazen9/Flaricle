@@ -126,6 +126,8 @@ Alt-Svc cache keys are assembled in Rust with the existing persisted format, inc
 
 Rust also writes the Alt-Svc mapping record. Its field order, integer widths, boolean markers, trailing delimiter, and legacy top-window and isolation slots match the existing Gecko reader. The native `HttpFields.AltSvcStorageRecord` test compares complete records byte for byte.
 
+Rust now reads the mapping record as well. It applies each delimiter-terminated field, retains constructor defaults for missing fields, and reports whether Gecko should rebuild the cache key. Tests cover a historical top-window URL containing colons, truncation, trailing fields, and the signed decimal behavior inherited from Gecko.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

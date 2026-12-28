@@ -324,6 +324,24 @@ TEST(HttpFields, AltSvcStorageRecord)
   EXPECT_EQ(
       output,
       "https:origin.example:443:alt.example:8443:alice:y:4294967295:h3:y:-1:n:^userContextId=7:|n:y:"_ns);
+  AltSvcRecordFields decoded{};
+  nsCString decodedOrigin, decodedAlternate, decodedUser, decodedProtocol,
+      decodedSuffix;
+  ASSERT_TRUE(rust_net_read_alt_svc(&output, 99, &decoded, &decodedOrigin,
+                                    &decodedAlternate, &decodedUser,
+                                    &decodedProtocol, &decodedSuffix));
+  EXPECT_EQ(decodedOrigin, origin);
+  EXPECT_EQ(decodedAlternate, alternate);
+  EXPECT_EQ(decodedUser, user);
+  EXPECT_EQ(decodedProtocol, protocol);
+  EXPECT_EQ(decodedSuffix, suffix);
+  EXPECT_EQ(decoded.origin_port, 443);
+  EXPECT_EQ(decoded.alternate_port, 8443);
+  EXPECT_EQ(decoded.storage_epoch, -1);
+  EXPECT_EQ(decoded.expires_at, 0u);  // Legacy reader uses signed ToInteger.
+  EXPECT_TRUE(decoded.https && decoded.private_browsing && decoded.validated &&
+              decoded.http3);
+  EXPECT_FALSE(decoded.mixed_scheme);
   fields = {};
   fields.mixed_scheme = true;
   rust_net_serialize_alt_svc(&fields, &origin, &alternate, &empty, &empty,
