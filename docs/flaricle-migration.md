@@ -34,13 +34,13 @@ Make all fork changes directly on `Flaricle`, including documentation, implement
 
 The URL host classifier `IPv4Parser::EndsInANumber` calls `rust_net_host_ends_in_number` in the existing networking Rust helper. It borrows the host bytes and examines the last label to decide whether the caller should attempt IPv4 parsing. Numeric conversion and normalization remain the responsibility of `NormalizeIPv4`. When integrating changes to Mozilla's classifier, compare them with the Rust implementation and run `./mach gtest TestStandardURL.HostEndsInANumber` plus `./mach test netwerk/test/unit/test_standardurl.js`.
 
-The numeric conversion port maps `IPv4Parser::ParseIPv4Number10` and `IPv4Parser::ParseIPv4Number` in `netwerk/base/IPv4Parser.cpp` to `rust_net_parse_ipv4_number` in `netwerk/base/rust-helper/src/lib.rs`. Rust borrows the component bytes and checks arithmetic in decimal, octal, or hexadecimal. The C++ adapter enforces the caller's component limit and clears the output on failure. Run the `TestStandardURL.*` gtests, including `IPv4NumberBounds`, and the standard URL xpcshell suite after upstream changes to either path.
+Upstream's `ValidateIPv4Number`, `ParseIPv4Number10`, `ParseIPv4Number` and address assembly in `netwerk/base/IPv4Parser.cpp` map to `parse_ipv4_host` and `rust_net_normalize_ipv4` in `netwerk/base/rust-helper/src/lib.rs`. The Gecko adapter borrows the host for a single call and commits the formatted result on success. The Rust parser checks arithmetic and component widths and writes at most 15 bytes of dotted decimal. Run `./mach gtest 'TestStandardURL.*'` and `./mach test netwerk/test/unit/test_standardurl.js` after upstream parser changes. To compare normalization timings, run `GTEST_ALSO_RUN_DISABLED_TESTS=1 ./mach gtest 'TestStandardURL.DISABLED_NormalizePerf*'` on both builds.
 
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
 | --- | --- | --- |
-| URL host parsing | Rust classifies numeric suffixes and converts individual numbers. C++ validates component layout and assembles the address. | Port the complete normalization operation behind one call per host. Compare outputs and failures against upstream on the same corpus and compare the existing `DISABLED_NormalizePerf` and `DISABLED_NormalizePerfFails` benchmarks on matched builds. |
+| URL host parsing | Numeric suffix classification and complete IPv4 normalization run in Rust. | Replay URL tests and normalization benchmarks when integrating upstream changes. |
 | Startup and session restore | Candidate for the first user-visible performance improvement. | Profile startup with a restored session, then isolate the costliest deterministic computation that can run independently of DOM and extension events. |
 | Privileged UI scripts | TypeScript build pilot pending. | Package one leaf module under its existing runtime name and exercise its caller, source maps, and incremental rebuild. |
 | Site storage and sign-in | Policy documented and an embedded-provider partition baseline exists. | Extend tests to login completion and restart before integrating a short-lived grant. Check extension cookie access in the same scenarios. |

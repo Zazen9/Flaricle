@@ -12,14 +12,6 @@ namespace mozilla::net::IPv4Parser {
 bool EndsInANumber(const nsCString& input);
 nsresult NormalizeIPv4(const nsACString& host, nsCString& result);
 
-nsresult ParseIPv4Number(const nsACString& input, int32_t base,
-                         uint32_t& number, uint32_t maxNumber);
-int32_t ValidateIPv4Number(const nsACString& host, int32_t bases[4],
-                           int32_t dotIndex[3], bool& onlyBase10,
-                           int32_t length, bool trailingDot);
-
-nsresult ParseIPv4Number10(const nsACString& input, uint32_t& number,
-                           uint32_t maxNumber);
 }  // namespace mozilla::net::IPv4Parser
 
 #endif  // mozilla_net_IPv4Parser_h

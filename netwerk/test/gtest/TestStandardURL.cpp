@@ -590,22 +590,9 @@ TEST(TestStandardURL, CorruptSerialization)
 
 TEST(TestStandardURL, ParseIPv4Num)
 {
-  auto host = "0x.0x.0"_ns;
-
-  int32_t bases[4] = {10, 10, 10, 10};
-  bool onlyBase10 = true;  // Track this as a special case
-  int32_t dotIndex[3];     // The positions of the dots in the string
-  int32_t length = static_cast<int32_t>(host.Length());
-
-  ASSERT_EQ(2, mozilla::net::IPv4Parser::ValidateIPv4Number(
-                   host, bases, dotIndex, onlyBase10, length, false));
-
   nsCString result;
   ASSERT_EQ(NS_OK, Test_NormalizeIPv4("0x.0x.0"_ns, result));
-
-  uint32_t number;
-  mozilla::net::IPv4Parser::ParseIPv4Number("0x10"_ns, 16, number, 255);
-  ASSERT_EQ(number, (uint32_t)16);
+  EXPECT_EQ("0.0.0.0"_ns, result);
 
   // Inputs whose mathematical value exceeds 0xFFFFFFFF must be rejected,
   // even when they wrap modulo 2^64 back into the valid uint32_t range.
@@ -616,35 +603,33 @@ TEST(TestStandardURL, ParseIPv4Num)
             Test_NormalizeIPv4("18446744073709551616"_ns, wrapResult));
   ASSERT_EQ(NS_ERROR_FAILURE,
             Test_NormalizeIPv4("18446744075840258049"_ns, wrapResult));
+}
 
-  ASSERT_EQ(NS_ERROR_FAILURE,
-            mozilla::net::IPv4Parser::ParseIPv4Number10(
-                "18446744075840258049"_ns, number, 0xffffffffu));
-  ASSERT_EQ(NS_ERROR_FAILURE,
-            mozilla::net::IPv4Parser::ParseIPv4Number("18446744075840258049"_ns,
-                                                      10, number, 0xffffffffu));
+TEST(TestStandardURL, NormalizeIPv4Output)
+{
+  nsCString result("before");
+  EXPECT_EQ(NS_ERROR_FAILURE, Test_NormalizeIPv4("1.0X."_ns, result));
+  EXPECT_EQ("before"_ns, result);
+  ASSERT_EQ(NS_OK, Test_NormalizeIPv4("0X.0377.65535."_ns, result));
+  EXPECT_EQ("0.255.255.255"_ns, result);
+  result.AssignLiteral("0xffffffff");
+  ASSERT_EQ(NS_OK, Test_NormalizeIPv4(result, result));
+  EXPECT_EQ("255.255.255.255"_ns, result);
 }
 
 TEST(TestStandardURL, IPv4NumberBounds)
 {
-  using mozilla::net::IPv4Parser::ParseIPv4Number;
-  uint32_t number = 1;
-  ASSERT_EQ(NS_OK, ParseIPv4Number("0X"_ns, 16, number, 0));
-  EXPECT_EQ(0u, number);
-  ASSERT_EQ(NS_OK, ParseIPv4Number("037777777777"_ns, 8, number, UINT32_MAX));
-  EXPECT_EQ(UINT32_MAX, number);
-  EXPECT_EQ(NS_ERROR_FAILURE,
-            ParseIPv4Number("040000000000"_ns, 8, number, UINT32_MAX));
-  EXPECT_EQ(0u, number);
-  ASSERT_EQ(NS_OK, ParseIPv4Number("0xFf"_ns, 16, number, 255));
-  EXPECT_EQ(255u, number);
-  EXPECT_EQ(NS_ERROR_FAILURE, ParseIPv4Number("0x100"_ns, 16, number, 255));
-  EXPECT_EQ(0u, number);
-  ASSERT_EQ(NS_OK, ParseIPv4Number("4294967295"_ns, 10, number, UINT32_MAX));
-  EXPECT_EQ(UINT32_MAX, number);
-  EXPECT_EQ(NS_ERROR_FAILURE,
-            ParseIPv4Number("0x100000000"_ns, 16, number, UINT32_MAX));
-  EXPECT_EQ(0u, number);
+  nsCString result;
+  for (const auto& host :
+       {"037777777777"_ns, "4294967295"_ns, "0xFf.0xff.255.255"_ns}) {
+    ASSERT_EQ(NS_OK, Test_NormalizeIPv4(host, result));
+    EXPECT_EQ("255.255.255.255"_ns, result);
+  }
+  for (const auto& host :
+       {"040000000000"_ns, "0x100000000"_ns, "0x100.255.255.255"_ns}) {
+    EXPECT_EQ(NS_ERROR_FAILURE, Test_NormalizeIPv4(host, result));
+    EXPECT_EQ("255.255.255.255"_ns, result);
+  }
 }
 
 TEST(TestStandardURL, CoalescePath)

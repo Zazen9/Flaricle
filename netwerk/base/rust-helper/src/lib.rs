@@ -269,17 +269,47 @@ fn parse_ipv4_digits<const RADIX: u32>(digits: &[u8]) -> Option<u32> {
     })
 }
 
-/// Returns the unsigned component value, or -1 for an invalid or overflowing component.
-/// The URL parser treats an empty digit sequence after a radix prefix as zero.
+fn parse_ipv4_host(host: &[u8]) -> Option<u32> {
+    let host = host.strip_suffix(b".").unwrap_or(host);
+    let mut parts = host.split(|&byte| byte == b'.').peekable();
+    let mut address = 0;
+    let mut shift = 24;
+    while let Some(part) = parts.next() {
+        let last = parts.peek().is_none();
+        let value = match part {
+            [] => return None,
+            // Gecko accepts a bare hex prefix only in a non-final component.
+            [b'0', b'x' | b'X', digits @ ..] if !last || !digits.is_empty() => {
+                parse_ipv4_digits::<16>(digits)?
+            }
+            [b'0', rest @ ..] => parse_ipv4_digits::<8>(rest)?,
+            digits => parse_ipv4_digits::<10>(digits)?,
+        };
+        if last {
+            // The final component fills all remaining octets.
+            return (value <= (u32::MAX >> (24 - shift))).then_some(address | value);
+        }
+        if shift == 0 || value > 255 {
+            return None;
+        }
+        address |= value << shift;
+        shift -= 8;
+    }
+    None
+}
+
 #[no_mangle]
-pub extern "C" fn rust_net_parse_ipv4_number(input: &nsACString, base: i32) -> i64 {
-    let value = match (base, &input[..]) {
-        (10, digits) => parse_ipv4_digits::<10>(digits),
-        (8, [b'0', digits @ ..]) => parse_ipv4_digits::<8>(digits),
-        (16, [b'0', b'x' | b'X', digits @ ..]) => parse_ipv4_digits::<16>(digits),
-        _ => None,
+pub extern "C" fn rust_net_normalize_ipv4(host: &nsACString, output: &mut [u8; 15]) -> usize {
+    use std::io::Write;
+
+    let Some(address) = parse_ipv4_host(host) else {
+        return 0;
     };
-    value.map_or(-1, i64::from)
+    let mut dest = &mut output[..];
+    if write!(dest, "{}", Ipv4Addr::from(address)).is_err() {
+        return 0;
+    }
+    15 - dest.len()
 }
 
 /// Implements the URL Standard's [ends in a number](https://url.spec.whatwg.org/#ends-in-a-number-checker)
