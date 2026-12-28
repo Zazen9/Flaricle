@@ -328,13 +328,7 @@ void nsHttpRequestHead::ParseMethod(const nsCString& aRawMethod,
 void nsHttpRequestHead::SetOrigin(const nsACString& scheme,
                                   const nsACString& host, int32_t port) {
   RecursiveMutexAutoLock mon(mRecursiveMutex);
-  mOrigin.Assign(scheme);
-  mOrigin.AppendLiteral("://");
-  mOrigin.Append(host);
-  if (port >= 0) {
-    mOrigin.AppendLiteral(":");
-    mOrigin.AppendInt(port);
-  }
+  rust_net_http_origin(&scheme, &host, port, &mOrigin);
 }
 
 bool nsHttpRequestHead::IsSafeMethod() const {

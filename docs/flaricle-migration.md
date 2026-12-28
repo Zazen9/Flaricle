@@ -142,6 +142,8 @@ Date, Last-Modified and Expires share a parser for canonical HTTP dates backed b
 
 Cache Age conversion shares the Rust decimal-prefix scanner with HTTP length parsing. Age accepts signed decimal prefixes, maps a missing numeric prefix to zero, and retains the host conversion for values outside the native signed integer range. The native `AgeFieldPrefixes` test checks these field semantics through current-age computation, with integer boundaries covered in Rust.
 
+Request origins and HTTP/2 push keys use a shared Rust byte writer. Gecko retains authority canonicalization, the raw-origin fallback and origin attribute serialization. The native `RequestOriginAndPushKey` test covers IPv6, explicit and omitted ports, default-port normalization, container identity and the full serial range.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

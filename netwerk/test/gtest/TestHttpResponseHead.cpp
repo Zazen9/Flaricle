@@ -76,6 +76,31 @@ TEST(TestHttpResponseHead, FirstOriginalContentTypeOption)
   EXPECT_EQ(value, "NoSnIfF"_ns);
 }
 
+TEST(HttpFields, RequestOriginAndPushKey)
+{
+  nsHttpRequestHead request;
+  nsCString origin, key;
+  request.SetOrigin("http"_ns, "[::1]"_ns, 0);
+  request.Origin(origin);
+  EXPECT_EQ(origin, "http://[::1]:0"_ns);
+  request.SetOrigin("https"_ns, "Example.COM"_ns, -1);
+  request.Origin(origin);
+  EXPECT_EQ(origin, "https://Example.COM"_ns);
+
+  OriginAttributes attrs;
+  attrs.mUserContextId = 7;
+  nsCString scheme("https"), host("Example.COM:443");
+  CreatePushHashKey(scheme, host, attrs, UINT64_MAX, "/a%2Fb?q=1"_ns, origin,
+                    key);
+  EXPECT_EQ(origin, "https://example.com"_ns);
+  EXPECT_EQ(
+      key,
+      "https://example.com/[^userContextId=7]/[http2.18446744073709551615]/a%2Fb?q=1"_ns);
+  CreatePushHashKey(scheme, host, OriginAttributes(), 0, EmptyCString(), origin,
+                    key);
+  EXPECT_EQ(key, "https://example.com/[]/[http2.0]"_ns);
+}
+
 TEST(TestHttpResponseHead, RequestMethodTransitions)
 {
   nsHttpRequestHead request;

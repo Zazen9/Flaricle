@@ -5707,6 +5707,7 @@ version = "0.0.1"
 dependencies = [
  "form_urlencoded",
  "httpdate",
+ "itoa",
  "nserror",
  "nsstring",
  "thin-vec",

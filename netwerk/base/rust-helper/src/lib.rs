@@ -10,6 +10,7 @@ mod content_type;
 mod http_decimal;
 mod http_fields;
 mod http_method;
+mod http_origin;
 mod http_status;
 mod query_params;
 mod url_path;

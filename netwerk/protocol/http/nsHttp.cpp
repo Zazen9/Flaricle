@@ -620,9 +620,8 @@ void CreatePushHashKey(const nsCString& scheme, const nsCString& hostHeader,
                        const mozilla::OriginAttributes& originAttributes,
                        uint64_t serial, const nsACString& pathInfo,
                        nsCString& outOrigin, nsCString& outKey) {
-  nsCString fullOrigin = scheme;
-  fullOrigin.AppendLiteral("://");
-  fullOrigin.Append(hostHeader);
+  nsCString fullOrigin;
+  rust_net_http_origin(&scheme, &hostHeader, -1, &fullOrigin);
 
   nsCOMPtr<nsIURI> origin;
   nsresult rv = MakeOriginURL(scheme, fullOrigin, origin);
@@ -637,16 +636,11 @@ void CreatePushHashKey(const nsCString& scheme, const nsCString& hostHeader,
     outOrigin = std::move(fullOrigin);
   }
 
-  outKey = outOrigin;
-  outKey.AppendLiteral("/[");
   nsAutoCString suffix;
   originAttributes.CreateSuffix(suffix);
-  outKey.Append(suffix);
-  outKey.Append(']');
-  outKey.AppendLiteral("/[http2.");
-  outKey.AppendInt(serial);
-  outKey.Append(']');
-  outKey.Append(pathInfo);
+  nsCString key;
+  rust_net_http_push_key(&outOrigin, &suffix, serial, &pathInfo, &key);
+  outKey = std::move(key);
 }
 
 nsresult GetNSResultFromWebTransportError(uint8_t aErrorCode) {
