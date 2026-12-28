@@ -208,149 +208,20 @@ nsresult net_ParseFileURL(const nsACString& inURL, nsACString& outDirectory,
 // Replace all /./ with a / while resolving URLs
 // But only till #?
 mozilla::Maybe<mozilla::CompactPair<uint32_t, uint32_t>> net_CoalesceDirs(
-    char* path) {
-  /* Stolen from the old netlib's mkparse.c.
-   *
-   * modifies a url of the form   /foo/../foo1  ->  /foo1
-   *                       and    /foo/./foo1   ->  /foo/foo1
-   *                       and    /foo/foo1/..  ->  /foo/
-   */
-  char* fwdPtr = path;
-  char* urlPtr = path;
-
+    char* path, size_t* aResultLength) {
   MOZ_ASSERT(*path == '/', "We expect the path to begin with /");
   if (*path != '/') {
     return Nothing();
   }
 
-  // This function checks if the character terminates the path segment,
-  // meaning it is / or ? or # or null.
-  auto isSegmentEnd = [](char aChar) {
-    return aChar == '/' || aChar == '?' || aChar == '#' || aChar == '\0';
-  };
-
-  // replace all %2E, %2e, %2e%2e, %2e%2E, %2E%2e, %2E%2E, etc with . or ..
-  // respectively if between two "/"s or "/" and NULL terminator
-  constexpr int PERCENT_2E_LENGTH = sizeof("%2e") - 1;
-  constexpr uint32_t PERCENT_2E_WITH_PERIOD_LENGTH = PERCENT_2E_LENGTH + 1;
-
-  for (; (*fwdPtr != '\0') && (*fwdPtr != '?') && (*fwdPtr != '#'); ++fwdPtr) {
-    // Assuming that we are currently at '/'
-    if (*fwdPtr == '/' &&
-        nsCRT::strncasecmp(fwdPtr + 1, "%2e", PERCENT_2E_LENGTH) == 0 &&
-        isSegmentEnd(*(fwdPtr + PERCENT_2E_LENGTH + 1))) {
-      *urlPtr++ = '/';
-      *urlPtr++ = '.';
-      fwdPtr += PERCENT_2E_LENGTH;
-    }
-    // If the remaining pathname is "%2e%2e" between "/"s, add ".."
-    else if (*fwdPtr == '/' &&
-             nsCRT::strncasecmp(fwdPtr + 1, "%2e%2e", PERCENT_2E_LENGTH * 2) ==
-                 0 &&
-             isSegmentEnd(*(fwdPtr + PERCENT_2E_LENGTH * 2 + 1))) {
-      *urlPtr++ = '/';
-      *urlPtr++ = '.';
-      *urlPtr++ = '.';
-      fwdPtr += PERCENT_2E_LENGTH * 2;
-    }
-    // If the remaining pathname is "%2e." or ".%2e" between "/"s, add ".."
-    else if (*fwdPtr == '/' &&
-             (nsCRT::strncasecmp(fwdPtr + 1, "%2e.",
-                                 PERCENT_2E_WITH_PERIOD_LENGTH) == 0 ||
-              nsCRT::strncasecmp(fwdPtr + 1, ".%2e",
-                                 PERCENT_2E_WITH_PERIOD_LENGTH) == 0) &&
-             isSegmentEnd(*(fwdPtr + PERCENT_2E_WITH_PERIOD_LENGTH + 1))) {
-      *urlPtr++ = '/';
-      *urlPtr++ = '.';
-      *urlPtr++ = '.';
-      fwdPtr += PERCENT_2E_WITH_PERIOD_LENGTH;
-    } else {
-      *urlPtr++ = *fwdPtr;
-    }
+  auto result = net::rust_net_coalesce_path(reinterpret_cast<uint8_t*>(path),
+                                            strlen(path));
+  path[result.length] = '\0';
+  if (aResultLength) {
+    *aResultLength = result.length;
   }
-  // Copy remaining stuff past the #?;
-  for (; *fwdPtr != '\0'; ++fwdPtr) {
-    *urlPtr++ = *fwdPtr;
-  }
-  *urlPtr = '\0';  // terminate the url
-
-  // start again, this time for real
-  fwdPtr = path;
-  urlPtr = path;
-
-  for (; (*fwdPtr != '\0') && (*fwdPtr != '?') && (*fwdPtr != '#'); ++fwdPtr) {
-    if (*fwdPtr == '/' && *(fwdPtr + 1) == '.' && *(fwdPtr + 2) == '/') {
-      // remove . followed by slash
-      ++fwdPtr;
-    } else if (*fwdPtr == '/' && *(fwdPtr + 1) == '.' && *(fwdPtr + 2) == '.' &&
-               isSegmentEnd(*(fwdPtr + 3))) {
-      // This will take care of something like foo/bar/..#sometag
-      // remove foo/..
-      // reverse the urlPtr to the previous slash if possible
-      // if url does not allow relative root then drop .. above root
-      // otherwise retain them in the path
-      if (urlPtr != path) urlPtr--;  // we must be going back at least by one
-      for (; *urlPtr != '/' && urlPtr != path; urlPtr--) {
-        ;  // null body
-      }
-      // forward the fwdPtr past the ../
-      fwdPtr += 2;
-      // special case if we have reached the end
-      // to preserve the last /
-      if (*fwdPtr == '.' && (*(fwdPtr + 1) == '\0' || *(fwdPtr + 1) == '?' ||
-                             *(fwdPtr + 1) == '#')) {
-        ++urlPtr;
-      }
-    } else {
-      // copy the url incrementaly
-      *urlPtr++ = *fwdPtr;
-    }
-  }
-
-  /*
-   *  Now lets remove trailing . case
-   *     /foo/foo1/.   ->  /foo/foo1/
-   */
-
-  if ((urlPtr > (path + 1)) && (*(urlPtr - 1) == '.') &&
-      (*(urlPtr - 2) == '/')) {
-    urlPtr--;
-  }
-
-  // Before we start copying past ?#, we must make sure we don't overwrite
-  // the first / character.  If fwdPtr is also unchanged, just copy everything
-  // (this shouldn't happen unless we could get in here without a leading
-  // slash).
-  if (urlPtr == path && fwdPtr != path) {
-    urlPtr++;
-  }
-
-  // Copy remaining stuff past the #?;
-  for (; *fwdPtr != '\0'; ++fwdPtr) {
-    *urlPtr++ = *fwdPtr;
-  }
-  *urlPtr = '\0';  // terminate the url
-
-  uint32_t lastSlash = 0;
-  uint32_t endOfBasename = 0;
-
-  // find the last slash before # or ?
-  // find the end of basename (i.e. hash, query, or end of string)
-  for (; (*(path + endOfBasename) != '\0') &&
-         (*(path + endOfBasename) != '?') && (*(path + endOfBasename) != '#');
-       ++endOfBasename) {
-  }
-
-  // Now find the last slash starting from the end
-  lastSlash = endOfBasename;
-  if (lastSlash != 0 && *(path + lastSlash) == '\0') {
-    --lastSlash;
-  }
-  // search the slash
-  for (; lastSlash != 0 && *(path + lastSlash) != '/'; --lastSlash) {
-  }
-
-  return Some(mozilla::MakeCompactPair(lastSlash, endOfBasename));
+  return Some(
+      MakeCompactPair(uint32_t(result.last_slash), uint32_t(result.path_end)));
 }
 
 //----------------------------------------------------------------------------

@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 mod query_params;
+mod url_path;
 
 use std::{
     fs::File,

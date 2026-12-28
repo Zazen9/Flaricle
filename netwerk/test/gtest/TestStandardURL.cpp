@@ -967,12 +967,15 @@ TEST(TestStandardURL, CoalescePath)
   auto testCoalescing = [](const char* input, const char* expected,
                            uint32_t lastSlash, uint32_t endOfBasename) {
     nsAutoCString buf(input);
-    auto resultCoalesceDirs = net_CoalesceDirs(buf.BeginWriting());
+    size_t normalizedLength = SIZE_MAX;
+    auto resultCoalesceDirs =
+        net_CoalesceDirs(buf.BeginWriting(), &normalizedLength);
 
     ASSERT_EQ(nsCString(buf.get()), nsCString(expected));
 
     // If the path does not begin with '/', it should return Nothing().
     if (input[0] == '/') {
+      ASSERT_EQ(normalizedLength, strlen(expected));
       ASSERT_EQ(resultCoalesceDirs->first(), lastSlash);
       ASSERT_EQ(resultCoalesceDirs->second(), endOfBasename);
     } else {
@@ -1052,6 +1055,11 @@ TEST(TestStandardURL, CoalescePath)
 
   testCoalescing("/coder/coder/edit/main/docs/./enterprise.md",
                  "/coder/coder/edit/main/docs/enterprise.md", 27, 41);
+
+  testCoalescing("/long//%2E%2e/x/../leaf?q=/../#%2e", "/long/leaf?q=/../#%2e",
+                 5, 10);
+  testCoalescing("/a//%2e?x=/b", "/a//?x=/b", 3, 4);
+  testCoalescing("/x%2fy/.%2E/.hidden#/.%2e", "/.hidden#/.%2e", 0, 8);
 
   // bug 1942820
   testCoalescing("/foo/bar/.%2e", "/foo/", 4, 5);

@@ -76,6 +76,8 @@ The Rust module `netwerk/base/rust-helper/src/query_params.rs` implements the UR
 
 The existing Linux ARM64 microbenchmarks measured medians of 45 ms for parsing, 37 ms for serialization and 15 ms for sorting after the collection port. The earlier implementation measured 50 ms, 75 ms and 19.5 ms on the same respective workloads. The serializer batches short encoded runs into a fixed 512-byte buffer and copies larger runs directly into the result. These measurements cover in-memory URL operations.
 
+Shared URL path normalization now maps `net_CoalesceDirs` to `netwerk/base/rust-helper/src/url_path.rs`. The Rust code handles literal and percent-encoded dot segments in the existing byte buffer, preserves repeated slashes and leaves query and fragment data intact. It returns the compacted length and component boundaries so the standard URL caller can update its offsets directly. The existing fast path skips normalization for ordinary paths. At foundation validation, run `TestStandardURL.CoalescePath` and the upstream URL parsing and relative-resolution suites. Compare ordinary paths, repeated parent segments and long query suffixes separately. Timing and compatibility results for this change are pending.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
@@ -107,6 +109,10 @@ Prioritize complete shared components before first-launch presentation and other
 ### Retaining build workflows
 
 Keep the upstream Mach and Taskcluster entry points as the build contract. A Rust port must compile and link through the ordinary Firefox build and pass its component tests. Use `./mach package` to exercise distribution packaging, then smoke-test the executable from the extracted package. The local reference target is Linux ARM64 desktop. Taskcluster carries additional Linux, macOS, Windows, Android/GeckoView, Fenix, and iOS build definitions. Verify each claimed platform on an appropriate runner. Signing, notarization, release publication, and update delivery require fork-specific infrastructure before distributing releases. The GitHub mirror job only advances the upstream reference branch.
+
+### Pacman release packages
+
+Ship the desktop browser as `flaricle` for both `aarch64` (ARM64) and `x86_64` (x64). After the foundation rewrite, package the matching Mach build for each architecture with a shared PKGBUILD. Produce a separate signed `.pkg.tar.zst` for each target. Give Flaricle its own launcher, installation directory and desktop entry so it can coexist with Firefox. Before publishing, install and upgrade each package in a clean matching Arch environment, launch the installed browser, and check profile preservation and package removal. The existing Linux ARM64 Mach archive precedes this packaging work.
 
 ## Default site isolation
 

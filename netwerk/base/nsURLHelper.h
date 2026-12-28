@@ -46,7 +46,7 @@ nsresult net_ParseFileURL(const nsACString& inURL, nsACString& outDirectory,
 // Return a tuple containing:
 // (index of the last slash, index of the end of the basename)
 mozilla::Maybe<mozilla::CompactPair<uint32_t, uint32_t>> net_CoalesceDirs(
-    char* path);
+    char* path, size_t* aResultLength = nullptr);
 
 /**
  * Check if a URL is absolute

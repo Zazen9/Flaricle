@@ -475,7 +475,7 @@ nsresult nsStandardURL::NormalizeIDN(const nsACString& aHost,
 void nsStandardURL::CoalescePath(char* path) {
   // Every rewrite in net_CoalesceDirs keys off a '/' followed by '.' (for
   // /./ and /../) or by '%' (for the percent-encoded %2e forms), so without
-  // such a pair before the path terminator both of its scans are no-ops.
+  // such a pair before the path terminator the path is already normalized.
   bool needsCoalesce = false;
   for (const char* p = path; *p && *p != '?' && *p != '#'; ++p) {
     if (*p == '/' && (p[1] == '.' || p[1] == '%')) {
@@ -487,9 +487,11 @@ void nsStandardURL::CoalescePath(char* path) {
     return;
   }
 
-  auto resultCoalesceDirs = net_CoalesceDirs(path);
-  int32_t newLen = strlen(path);
-  if (newLen < mPath.mLen && resultCoalesceDirs) {
+  size_t normalizedLength;
+  auto resultCoalesceDirs = net_CoalesceDirs(path, &normalizedLength);
+  if (resultCoalesceDirs && mPath.mLen >= 0 &&
+      normalizedLength < size_t(mPath.mLen)) {
+    int32_t newLen = int32_t(normalizedLength);
     // Obtain indices for the last slash and the end of the basename
     uint32_t lastSlash = resultCoalesceDirs->first();
     uint32_t endOfBasename = resultCoalesceDirs->second();
