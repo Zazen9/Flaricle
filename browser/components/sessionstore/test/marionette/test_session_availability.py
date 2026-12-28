@@ -16,45 +16,28 @@ def inline(title):
     return f"data:text/html;charset=utf-8,<html><head><title>{title}</title></head><body></body></html>"
 
 
-def as_bool(value):
-    # Glean has reported boolean event extras as strings in the past, so accept
-    # either rather than depending on which.
-    return value if isinstance(value, bool) else value == "true"
-
-
-TEST_WINDOWS = set([
-    (
-        inline("Page 1"),
-        inline("Page 2"),
-    ),
-])
+FIXTURE_TABS = (inline("Page 1"), inline("Page 2"))
+TEST_WINDOWS = {FIXTURE_TABS}
 
 
 class SessionAvailabilityTestCase(SessionStoreTestCase):
-    """Restart the browser for real, then read back the telemetry that startup
-    recorded about what it found to restore from."""
-
     def _quit_and_restore(self):
         self.marionette.quit()
         self.marionette.start_session()
         self.marionette.set_context("chrome")
 
-    def _read_availability_telemetry(self):
-        """Read the session_restore.startup_session_availability event that the
-        startup we just completed recorded, and return its extra keys."""
+    def _assert_fixture_tabs_absent(self):
+        for window in self.convert_open_windows_to_set():
+            self.assertTrue(set(FIXTURE_TABS).isdisjoint(window), window)
+
+    def _assert_availability_is_private(self):
         self.wait_for_fog()
         events = self.marionette.execute_script(
             """
             return Glean.sessionRestore.startupSessionAvailability.testGetValue();
             """
         )
-        self.assertIsNotNone(
-            events, "Session availability should be recorded on startup."
-        )
-        self.assertEqual(
-            len(events), 1, "Session availability should be recorded once per startup."
-        )
-        return events[0]["extra"]
+        self.assertIsNone(events)
 
 
 class TestSessionAvailableAndWanted(SessionAvailabilityTestCase):
@@ -71,36 +54,8 @@ class TestSessionAvailableAndWanted(SessionAvailabilityTestCase):
     def test_previous_session_is_available(self):
         self._quit_and_restore()
 
-        telemetry = self._read_availability_telemetry()
-        self.assertEqual(
-            telemetry["origin"],
-            "clean",
-            "A clean shutdown leaves a session in the clean file.",
-        )
-        self.assertEqual(telemetry["format"], "jsonlz4")
-        self.assertEqual(telemetry["clean"], "present", "The clean file was found.")
-        self.assertTrue(
-            as_bool(telemetry["startup_page_is_resume"]),
-            "The user asked for the previous session to be restored.",
-        )
-        self.assertEqual(int(telemetry["windows"]), 1, "The saved window is counted.")
-        self.assertEqual(
-            int(telemetry["tabs"]), 2, "The tabs in the saved window are counted."
-        )
-        self.assertIn("closed_windows", telemetry, "Closed windows are counted too.")
-        self.assertEqual(
-            telemetry["previous_shutdown"],
-            "clean",
-            "A real quit completes the final session write.",
-        )
-        self.assertFalse(
-            as_bool(telemetry["new_profile"]),
-            "The harness marks the profile as having run before.",
-        )
-        self.assertFalse(
-            as_bool(telemetry["clears_history_on_shutdown"]),
-            "History is not cleared on shutdown.",
-        )
+        self.wait_for_windows(TEST_WINDOWS, "Both fixture tabs should restore.")
+        self._assert_availability_is_private()
 
 
 class TestNoSessionFile(SessionAvailabilityTestCase):
@@ -122,21 +77,8 @@ class TestNoSessionFile(SessionAvailabilityTestCase):
         self.marionette.start_session()
         self.marionette.set_context("chrome")
 
-        telemetry = self._read_availability_telemetry()
-        self.assertEqual(telemetry["origin"], "empty", "No session was loaded.")
-        for key in ("windows", "tabs", "closed_windows"):
-            self.assertNotIn(
-                key, telemetry, f"{key} is unset when no session was loaded."
-            )
-        self.assertEqual(
-            telemetry["previous_shutdown"],
-            "clean",
-            "The checkpoints still show a clean shutdown with the session files gone.",
-        )
-        self.assertFalse(
-            as_bool(telemetry["clears_history_on_shutdown"]),
-            "The files were not expected to be cleared on shutdown.",
-        )
+        self._assert_fixture_tabs_absent()
+        self._assert_availability_is_private()
 
 
 class TestOneOffResume(SessionAvailabilityTestCase):
@@ -148,10 +90,7 @@ class TestOneOffResume(SessionAvailabilityTestCase):
             test_windows=TEST_WINDOWS,
         )
 
-    def test_one_off_resume_is_recorded_before_it_is_cleared(self):
-        # SessionStore clears resume_session_once once it considers the session
-        # as good as resumed, so this only passes while the value reported is
-        # the one snapshotted ahead of that.
+    def test_one_off_resume_restores_tabs(self):
         # A browser update will one-time override the "don't restore my
         # previous session" behavior via this pref
         self.marionette.set_prefs({
@@ -160,15 +99,8 @@ class TestOneOffResume(SessionAvailabilityTestCase):
 
         self._quit_and_restore()
 
-        telemetry = self._read_availability_telemetry()
-        self.assertTrue(
-            as_bool(telemetry["resume_session_once"]),
-            "A pending one-off resume is recorded before SessionStore clears it.",
-        )
-        self.assertFalse(
-            as_bool(telemetry["startup_page_is_resume"]),
-            "The standing preference is reported separately from the one-off.",
-        )
+        self.wait_for_windows(TEST_WINDOWS, "Both fixture tabs should restore.")
+        self._assert_availability_is_private()
 
 
 class TestResumeArmedForOsRestart(SessionAvailabilityTestCase):
@@ -180,11 +112,10 @@ class TestResumeArmedForOsRestart(SessionAvailabilityTestCase):
             test_windows=TEST_WINDOWS,
         )
 
-    def test_one_off_resume_armed_for_an_os_restart_is_recorded(self):
+    def test_one_off_resume_requires_an_os_restart_when_armed(self):
         # Quitting for an OS restart arms both of these prefs. Starting up
         # again without -os-restarted then has SessionStartup.init() clear
-        # resume_session_once before the session file read completes, so the
-        # value reported has to come from the snapshot init() takes.
+        # resume_session_once before the session file read completes.
         self.marionette.set_prefs({
             "browser.sessionstore.resume_session_once": True,
             "browser.sessionstore.resuming_after_os_restart": True,
@@ -192,21 +123,10 @@ class TestResumeArmedForOsRestart(SessionAvailabilityTestCase):
 
         self._quit_and_restore()
 
-        telemetry = self._read_availability_telemetry()
-        self.assertTrue(
-            as_bool(telemetry["resuming_after_os_restart"]),
-            "A resume armed for an OS restart is reported.",
-        )
-        self.assertFalse(
-            as_bool(telemetry["restarted_by_os"]),
-            "The OS did not in fact restart us, which is what clears the pref.",
-        )
-        self.assertTrue(
-            as_bool(telemetry["resume_session_once"]),
-            "The pending one-off resume is recorded as it was found at startup.",
-        )
+        self._assert_fixture_tabs_absent()
+        self._assert_availability_is_private()
 
-    def test_one_off_resume_is_recorded_when_the_os_did_restart_us(self):
+    def test_one_off_resume_after_os_restart(self):
         # The counterpart of the test above: started with -os-restarted, so
         # SessionStartup.init() leaves resume_session_once alone and the
         # session really is resumed.
@@ -224,16 +144,5 @@ class TestResumeArmedForOsRestart(SessionAvailabilityTestCase):
         finally:
             self.marionette.instance.app_args = saved_args
 
-        telemetry = self._read_availability_telemetry()
-        self.assertTrue(
-            as_bool(telemetry["restarted_by_os"]),
-            "The OS started the browser, so the armed resume stands.",
-        )
-        self.assertTrue(
-            as_bool(telemetry["resuming_after_os_restart"]),
-            "A resume armed for an OS restart is reported.",
-        )
-        self.assertTrue(
-            as_bool(telemetry["resume_session_once"]),
-            "The pending one-off resume is recorded as it was found at startup.",
-        )
+        self.wait_for_windows(TEST_WINDOWS, "Both fixture tabs should restore.")
+        self._assert_availability_is_private()

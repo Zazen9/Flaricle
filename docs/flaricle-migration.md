@@ -92,6 +92,8 @@ If the browser cannot reliably identify result delivery, use a provider-supporte
 
 ## Telemetry removal
 
+SessionStartup reads saved state for restoration without collecting a Glean availability event. It skips the telemetry-only session content count, preference snapshots, and shutdown checkpoint classification. The availability xpcshell tests and the Marionette suites `test_session_availability.py` and `test_receive_push_messages_session.py` cover the startup paths affected by this change.
+
 Session restore no longer collects the tab and window counts or eager-tab durations in `StartupPerformance`. The completion notification and local timestamp are available to Talos. Exercise both a populated session and a session with only closed windows using the Marionette test `test_restore_counts.py`. SessionStore also omits the startup outcome, the New Tab action and the Nimbus exposure for that action. Run the Marionette suites `test_session_outcome.py` and `test_new_tab_on_restore.py` when merging upstream restore changes.
 
 

@@ -114,21 +114,14 @@ class TestReceivePushMessagesSession(SessionStoreTestCase):
         self.marionette.start_session()
         self.marionette.set_context("chrome")
 
-    def availability_telemetry(self):
+    def assert_availability_is_private(self):
         self.wait_for_fog()
         events = self.marionette.execute_script(
             """
             return Glean.sessionRestore.startupSessionAvailability.testGetValue();
             """
         )
-        self.assertEqual(len(events), 1, "Session availability is recorded once")
-        return events[0]["extra"]
-
-    def assert_previous_push_run_quit(self, previous_shutdown):
-        telemetry = self.availability_telemetry()
-        self.assertEqual(telemetry["previous_push_run"], "quit")
-        self.assertEqual(telemetry["previous_shutdown"], previous_shutdown)
-        self.assertNotIn("receive_push_messages", telemetry)
+        self.assertIsNone(events)
 
     def previous_session_crashed(self):
         return self.marionette.execute_async_script(
@@ -157,7 +150,7 @@ class TestReceivePushMessagesSession(SessionStoreTestCase):
     def test_clean_quit_then_push_run(self):
         self.quit_and_run_push_run()
         self.assert_no_crash()
-        self.assert_previous_push_run_quit("clean")
+        self.assert_availability_is_private()
 
     def test_crash_then_push_run(self):
         self.quit_and_run_push_run(crash=True)
@@ -165,7 +158,7 @@ class TestReceivePushMessagesSession(SessionStoreTestCase):
             self.previous_session_crashed(),
             "A push run should not hide a real crash",
         )
-        self.assert_previous_push_run_quit("final_state_write_incomplete")
+        self.assert_availability_is_private()
 
     def test_push_run_opens_window_then_clean_quit(self):
         """Opening a window makes a push run write its own checkpoints."""
@@ -220,9 +213,7 @@ class TestReceivePushMessagesSession(SessionStoreTestCase):
             self.previous_session_crashed(),
             "A push run that opened a window and quit should not look like a crash",
         )
-        telemetry = self.availability_telemetry()
-        self.assertNotIn("previous_push_run", telemetry)
-        self.assertEqual(telemetry["previous_shutdown"], "clean")
+        self.assert_availability_is_private()
 
 
 class TestReceivePushMessagesRestore(TestReceivePushMessagesSession):

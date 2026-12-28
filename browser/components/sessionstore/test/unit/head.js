@@ -86,20 +86,13 @@ function shutdownSuccessEvents() {
   return events.map(event => event.extra);
 }
 
-/**
- * Waits for the session_restore.startup_session_availability event, which
- * SessionStartup records from a callback on CrashMonitor.previousCheckpoints
- * that it attaches before initialization completes. Callbacks run in the order
- * they were attached, so once ours runs, the event has been recorded.
- * Call after promiseStartupWith.
- *
- * @returns {Promise<object>} The single event recorded.
- */
-async function promiseSessionAvailabilityEvent() {
+async function assertNoSessionAvailabilityEvent() {
   await CrashMonitor.previousCheckpoints;
-  let events = Glean.sessionRestore.startupSessionAvailability.testGetValue();
-  Assert.equal(events?.length, 1, "Session availability is recorded once.");
-  return events[0];
+  Assert.equal(
+    Glean.sessionRestore.startupSessionAvailability.testGetValue(),
+    null,
+    "Session availability stays private after checkpoint processing."
+  );
 }
 
 function shutdownOkCounts() {
