@@ -170,7 +170,6 @@ class nsHttpResponseHead {
                                           const nsACString& v, bool m = false)
       MOZ_REQUIRES(mRecursiveMutex);
   void AssignDefaultStatusText() MOZ_REQUIRES(mRecursiveMutex);
-  void ParseVersion(const char*) MOZ_REQUIRES(mRecursiveMutex);
   void ParseCacheControl(const char*) MOZ_REQUIRES(mRecursiveMutex);
   void ParsePragma(const char*) MOZ_REQUIRES(mRecursiveMutex);
   // Parses a content-length header-value as described in

@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+use crate::http_fields::tokenizer_word_start;
 use nsstring::nsACString;
-use std::ffi::c_char;
 
 #[derive(Default)]
 #[repr(C)]
@@ -32,11 +32,7 @@ fn trim_space(bytes: &[u8]) -> &[u8] {
 }
 
 fn word_start(b: u8) -> bool {
-    // Gecko's byte tokenizer widens plain C char before Unicode case lookup.
-    b.is_ascii_alphabetic()
-        || matches!(b, b'_' | b'-')
-        || (c_char::MIN == 0
-            && matches!(b, 0xb5 | 0xc0..=0xd6 | 0xd8..=0xde | 0xe0..=0xf6 | 0xf8..=0xff))
+    b == b'-' || tokenizer_word_start(b)
 }
 
 fn skip_directive(bytes: &[u8]) -> &[u8] {

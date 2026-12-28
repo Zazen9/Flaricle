@@ -263,6 +263,42 @@ TEST(TestHttpResponseHead, CacheAgeAndStaleWindow)
   EXPECT_FALSE(head.StaleWhileRevalidate(1, 0));
 }
 
+TEST(TestHttpResponseHead, StatusLineCompatibility)
+{
+  nsHttpResponseHead head;
+  const auto check = [&](const nsACString& line, HttpVersion version,
+                         uint16_t status, const nsACString& reason) {
+    ASSERT_EQ(NS_OK, head.ParseStatusLine(line));
+    EXPECT_EQ(version, head.Version());
+    EXPECT_EQ(status, head.Status());
+    nsAutoCString text;
+    head.StatusText(text);
+    EXPECT_EQ(reason, text);
+  };
+  check("iCy 7 Stream"_ns, HttpVersion::v1_0, 7, "Stream"_ns);
+  check("HTTP/01.002  \t09\tReason  "_ns, HttpVersion::v1_1, 9, "Reason  "_ns);
+  check("HTTP/2 204"_ns, HttpVersion::v2_0, 204, "Reason  "_ns);
+  check("HTTP/3 999 x\0y"_ns, HttpVersion::v3_0, 999, "x\0y"_ns);
+  check("HTTP/4294967296 201 Created"_ns, HttpVersion::v1_0, 201, "Created"_ns);
+  check("HTTP_X 404 Ignored"_ns, HttpVersion::v0_9, 200, "OK"_ns);
+  check("HTTP/1.1"_ns, HttpVersion::v1_1, 200, "OK"_ns);
+}
+
+TEST(TestHttpResponseHead, InvalidStatusRetainsCodeAndReason)
+{
+  nsHttpResponseHead head;
+  ASSERT_EQ(NS_OK, head.ParseStatusLine("HTTP/1.1 202 previous"_ns));
+  for (const auto& line : {"HTTP/2 0000", "HTTP/2 20x", "HTTP/2  "}) {
+    EXPECT_EQ(NS_ERROR_PARSING_HTTP_STATUS_LINE,
+              head.ParseStatusLine(nsDependentCString(line)));
+    EXPECT_EQ(HttpVersion::v2_0, head.Version());
+    EXPECT_EQ(202u, head.Status());
+    nsAutoCString reason;
+    head.StatusText(reason);
+    EXPECT_EQ("previous"_ns, reason);
+  }
+}
+
 TEST(ContentTypeParsing, CommentHandling1)
 {
   bool dummy;

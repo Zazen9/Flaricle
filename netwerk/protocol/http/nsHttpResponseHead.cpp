@@ -11,7 +11,7 @@
 #include "HttpLog.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/TextUtils.h"
-#include "mozilla/Tokenizer.h"
+#include "nsCharSeparatedTokenizer.h"
 #include "mozilla/dom/MimeType.h"
 #include "mozilla/net/rust_helper.h"
 #include "nsCRT.h"
@@ -429,53 +429,22 @@ nsresult nsHttpResponseHead::ParseStatusLine(const nsACString& line) {
 }
 
 nsresult nsHttpResponseHead::ParseStatusLine_locked(const nsACString& line) {
-  //
-  // Parse Status-Line: HTTP-Version SP Status-Code SP Reason-Phrase CRLF
-  //
-
-  const char* start = line.BeginReading();
-  const char* end = line.EndReading();
-
-  // HTTP-Version
-  ParseVersion(start);
-
-  int32_t index = line.FindChar(' ');
-
-  if (mVersion == HttpVersion::v0_9 || index == -1) {
-    mStatus = 200;
+  static_assert(
+      unsigned(ParsedHttpVersion::Http09) == unsigned(HttpVersion::v0_9) &&
+      unsigned(ParsedHttpVersion::Http10) == unsigned(HttpVersion::v1_0) &&
+      unsigned(ParsedHttpVersion::Http11) == unsigned(HttpVersion::v1_1) &&
+      unsigned(ParsedHttpVersion::Http2) == unsigned(HttpVersion::v2_0) &&
+      unsigned(ParsedHttpVersion::Http3) == unsigned(HttpVersion::v3_0));
+  const auto parsed = rust_net_parse_status_line(&line);
+  mVersion = static_cast<HttpVersion>(parsed.version);
+  if (!parsed.valid) {
+    return NS_ERROR_PARSING_HTTP_STATUS_LINE;
+  }
+  mStatus = parsed.code;
+  if (parsed.default_reason) {
     AssignDefaultStatusText();
-    LOG1(("Have status line [version=%u status=%u statusText=%s]\n",
-          unsigned(mVersion), unsigned(mStatus), mStatusText.get()));
-    return NS_OK;
-  }
-
-  // Status-Code: all ASCII digits after any whitespace
-  const char* p = start + index + 1;
-  while (p < end && NS_IsHTTPWhitespace(*p)) ++p;
-  if (p == end || !mozilla::IsAsciiDigit(*p)) {
-    return NS_ERROR_PARSING_HTTP_STATUS_LINE;
-  }
-  const char* codeStart = p;
-  while (p < end && mozilla::IsAsciiDigit(*p)) ++p;
-
-  // Only accept 3 digits (including all leading zeros)
-  // Also if next char isn't whitespace, fail (ie, code is 0x2)
-  if (p - codeStart > 3 || (p < end && !NS_IsHTTPWhitespace(*p))) {
-    return NS_ERROR_PARSING_HTTP_STATUS_LINE;
-  }
-
-  // At this point the code is between 0 and 999 inclusive
-  nsDependentCSubstring strCode(codeStart, p - codeStart);
-  nsresult rv;
-  mStatus = strCode.ToInteger(&rv);
-  if (NS_FAILED(rv)) {
-    return NS_ERROR_PARSING_HTTP_STATUS_LINE;
-  }
-
-  // Reason-Phrase: whatever remains after any whitespace (even empty)
-  while (p < end && NS_IsHTTPWhitespace(*p)) ++p;
-  if (p != end) {
-    mStatusText = nsDependentCSubstring(p, end - p);
+  } else if (parsed.reason_start < line.Length()) {
+    mStatusText.Assign(Substring(line, parsed.reason_start));
   }
   LOG1(("Have status line [version=%u status=%u statusText=%s]\n",
         unsigned(mVersion), unsigned(mStatus), mStatusText.get()));
@@ -964,77 +933,6 @@ int64_t nsHttpResponseHead::TotalEntitySize() {
 // nsHttpResponseHead <private>
 //-----------------------------------------------------------------------------
 
-void nsHttpResponseHead::ParseVersion(const char* str) {
-  // Parse HTTP-Version:: "HTTP" "/" 1*DIGIT "." 1*DIGIT
-
-  LOG(("nsHttpResponseHead::ParseVersion [version=%s]\n", str));
-
-  Tokenizer t(str, nullptr, "");
-  // make sure we have HTTP at the beginning
-  if (!t.CheckWord("HTTP")) {
-    if (nsCRT::strncasecmp(str, "ICY ", 4) == 0) {
-      // ShoutCast ICY is HTTP/1.0-like. Assume it is HTTP/1.0.
-      LOG(("Treating ICY as HTTP 1.0\n"));
-      mVersion = HttpVersion::v1_0;
-      return;
-    }
-    LOG(("looks like a HTTP/0.9 response\n"));
-    mVersion = HttpVersion::v0_9;
-    return;
-  }
-
-  if (!t.CheckChar('/')) {
-    LOG(("server did not send a version number; assuming HTTP/1.0\n"));
-    // NCSA/1.5.2 has a bug in which it fails to send a version number
-    // if the request version is HTTP/1.1, so we fall back on HTTP/1.0
-    mVersion = HttpVersion::v1_0;
-    return;
-  }
-
-  uint32_t major;
-  if (!t.ReadInteger(&major)) {
-    LOG(("server did not send a correct version number; assuming HTTP/1.0"));
-    mVersion = HttpVersion::v1_0;
-    return;
-  }
-
-  if (major == 3) {
-    mVersion = HttpVersion::v3_0;
-    return;
-  }
-
-  if (major == 2) {
-    mVersion = HttpVersion::v2_0;
-    return;
-  }
-
-  if (major != 1) {
-    LOG(("server did not send a correct version number; assuming HTTP/1.0"));
-    mVersion = HttpVersion::v1_0;
-    return;
-  }
-
-  if (!t.CheckChar('.')) {
-    LOG(("mal-formed server version; assuming HTTP/1.0\n"));
-    mVersion = HttpVersion::v1_0;
-    return;
-  }
-
-  uint32_t minor;
-  if (!t.ReadInteger(&minor)) {
-    LOG(("server did not send a correct version number; assuming HTTP/1.0"));
-    mVersion = HttpVersion::v1_0;
-    return;
-  }
-
-  if (minor >= 1) {
-    // at least HTTP/1.1
-    mVersion = HttpVersion::v1_1;
-  } else {
-    // treat anything else as version 1.0
-    mVersion = HttpVersion::v1_0;
-  }
-}
 
 void nsHttpResponseHead::ParseCacheControl(const char* val) {
   if (!(val && *val)) {

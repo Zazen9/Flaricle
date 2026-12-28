@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+use nsstring::nsACString;
 use std::ffi::c_char;
 
 /// Return a process-lifetime, NUL-terminated literal suitable for Gecko's AssignLiteral.
@@ -71,4 +72,118 @@ pub extern "C" fn rust_net_reason_phrase(code: u16, length: &mut u32) -> *const 
     };
     *length = phrase.to_bytes().len() as u32;
     phrase.as_ptr()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum ParsedHttpVersion {
+    Http09 = 9,
+    Http10 = 10,
+    Http11 = 11,
+    Http2 = 20,
+    Http3 = 30,
+}
+
+fn decimal_prefix(bytes: &[u8]) -> Option<(u32, &[u8])> {
+    if !bytes.first()?.is_ascii_digit() {
+        return None;
+    }
+    let mut number = 0u32;
+    let mut i = 0;
+    while let Some(&digit) = bytes.get(i).filter(|b| b.is_ascii_digit()) {
+        number = number
+            .checked_mul(10)?
+            .checked_add(u32::from(digit - b'0'))?;
+        i += 1;
+    }
+    Some((number, &bytes[i..]))
+}
+
+fn version(bytes: &[u8]) -> ParsedHttpVersion {
+    use ParsedHttpVersion::*;
+    let Some(rest) = bytes.strip_prefix(b"HTTP") else {
+        return if bytes
+            .get(..4)
+            .is_some_and(|v| v.eq_ignore_ascii_case(b"ICY "))
+        {
+            Http10
+        } else {
+            Http09
+        };
+    };
+    if rest
+        .first()
+        .is_some_and(|&b| crate::http_fields::tokenizer_word_start(b) || b.is_ascii_digit())
+    {
+        return Http09;
+    }
+    match rest.strip_prefix(b"/").and_then(decimal_prefix) {
+        Some((3, _)) => Http3,
+        Some((2, _)) => Http2,
+        Some((1, rest))
+            if rest
+                .strip_prefix(b".")
+                .and_then(decimal_prefix)
+                .is_some_and(|(minor, _)| minor >= 1) =>
+        {
+            Http11
+        }
+        _ => Http10,
+    }
+}
+
+#[repr(C)]
+pub struct ParsedStatusLine {
+    version: ParsedHttpVersion,
+    code: u16,
+    reason_start: u32,
+    default_reason: bool,
+    valid: bool,
+}
+
+fn parse_line(bytes: &[u8]) -> ParsedStatusLine {
+    let mut result = ParsedStatusLine {
+        version: version(bytes),
+        code: 200,
+        reason_start: bytes.len() as u32,
+        default_reason: false,
+        valid: true,
+    };
+    let Some(space) = bytes
+        .iter()
+        .position(|&b| b == b' ')
+        .filter(|_| result.version != ParsedHttpVersion::Http09)
+    else {
+        result.default_reason = true;
+        return result;
+    };
+    let whitespace = |b: &u8| matches!(b, b' ' | b'\t' | b'\r' | b'\n');
+    let after_space = &bytes[space + 1..];
+    let start = after_space
+        .iter()
+        .position(|b| !whitespace(b))
+        .unwrap_or(after_space.len());
+    let tail = &after_space[start..];
+    let digits = tail
+        .iter()
+        .take(4)
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if !(1..=3).contains(&digits) || tail.get(digits).is_some_and(|b| !whitespace(b)) {
+        result.valid = false;
+        return result;
+    }
+    result.code = tail[..digits]
+        .iter()
+        .fold(0u16, |n, b| n * 10 + u16::from(*b - b'0'));
+    let reason = &tail[digits..];
+    if let Some(offset) = reason.iter().position(|b| !whitespace(b)) {
+        result.reason_start = (bytes.len() - reason.len() + offset) as u32;
+    }
+    result
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_parse_status_line(line: &nsACString) -> ParsedStatusLine {
+    parse_line(line)
 }

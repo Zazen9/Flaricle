@@ -177,3 +177,11 @@ pub(crate) fn assign_unquoted(input: &[u8], out: &mut nsACString) {
     // Every retained byte is initialized and written is at most the original length.
     unsafe { out.set_length(written as u32) };
 }
+
+pub(crate) fn tokenizer_word_start(b: u8) -> bool {
+    // Gecko's byte tokenizer widens plain C char before Unicode case lookup.
+    b.is_ascii_alphabetic()
+        || b == b'_'
+        || (c_char::MIN == 0
+            && matches!(b, 0xb5 | 0xc0..=0xd6 | 0xd8..=0xde | 0xe0..=0xf6 | 0xf8..=0xff))
+}

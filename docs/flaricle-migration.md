@@ -94,6 +94,8 @@ Response age, freshness lifetime and stale-while-revalidate window arithmetic ru
 
 The HTTP channel’s expiration-based revalidation decision uses the parsed request directives directly in Rust. The channel retains its early load-flag and mandatory-validation checks, cache-entry error handling, and background refresh scheduling. It reads response revalidation headers only after the request policy returns an expired entry for inspection. Rust unit cases cover directive precedence, expiration boundaries and once-per-session reuse.
 
+Network, synthesized and cached response heads use the Rust status-line parser. It reads the supplied byte range, including reason phrases with embedded NULs, and reports the reason offset to Gecko. The native `StatusLineCompatibility` and `InvalidStatusRetainsCodeAndReason` cases cover legacy versions, malformed codes, and updates to an existing response head.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
