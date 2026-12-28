@@ -80,6 +80,8 @@ Shared URL path normalization now maps `net_CoalesceDirs` to `netwerk/base/rust-
 
 The HTTP response head, document and media-element callers share the default status text lookup in `netwerk/base/rust-helper/src/http_status.rs`. Gecko retains its literal-string output and unknown-code fallback. The queued native test `TestStandardURL.DefaultHttpReasonPhrase` covers replacement of previous output and legacy phrase spellings.
 
+The shared request and response Content-Type header parser lives in `netwerk_helper`. Rust scans byte slices, selects the effective media type and charset, and returns the charset parameter offsets in the original header. Gecko applies the result to the caller’s strings. Requests reject comma-separated lists. Responses accept lists and preserve the caller’s charset when a repeated type omits it. The native `ContentTypeParsing` tests cover both entry points.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
@@ -110,7 +112,7 @@ Prioritize complete shared components before first-launch presentation and other
 
 ### Retaining build workflows
 
-Keep the upstream Mach and Taskcluster entry points as the build contract. A Rust port must compile and link through the ordinary Firefox build and pass its component tests. Use `./mach package` to exercise distribution packaging, then smoke-test the executable from the extracted package. The local reference target is Linux ARM64 desktop. Taskcluster carries additional Linux, macOS, Windows, Android/GeckoView, Fenix, and iOS build definitions. Verify each claimed platform on an appropriate runner. Signing, notarization, release publication, and update delivery require fork-specific infrastructure before distributing releases. The GitHub mirror job only advances the upstream reference branch.
+Retain all inherited GitHub Actions workflows and Taskcluster definitions when integrating upstream updates. Add fork-specific jobs alongside them. Keep the upstream Mach and Taskcluster entry points as the build contract. A Rust port must compile and link through the ordinary Firefox build and pass its component tests. Use `./mach package` to exercise distribution packaging, then smoke-test the executable from the extracted package. The local reference target is Linux ARM64 desktop. Taskcluster carries additional Linux, macOS, Windows, Android/GeckoView, Fenix, and iOS build definitions. Verify each claimed platform on an appropriate runner. Signing, notarization, release publication, and update delivery require fork-specific infrastructure before distributing releases. The GitHub mirror job only advances the upstream reference branch.
 
 ### Pacman release packages
 

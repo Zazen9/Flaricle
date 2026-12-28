@@ -192,6 +192,59 @@ TEST(ContentTypeParsing, CommentHandling3)
   ASSERT_TRUE(contentCharset.EqualsLiteral("gbk"));
 }
 
+TEST(ContentTypeParsing, ResponseCharsetSourceRange)
+{
+  auto header = "TEXT/plain;charset=first; CHARSET=\"a\\\",;b\", text/plain"_ns;
+  nsCString type("Text/Plain"), charset("old");
+  bool hadCharset;
+  int32_t start = -1, end = -1;
+  net_ParseContentType(header, type, charset, &hadCharset, &start, &end);
+  EXPECT_TRUE(hadCharset);
+  EXPECT_EQ(type, "Text/Plain"_ns);
+  EXPECT_EQ(charset, "a\",;b"_ns);
+  ASSERT_GE(start, 0);
+  ASSERT_GE(end, start);
+  ASSERT_LE(uint32_t(end), header.Length());
+  EXPECT_EQ(Substring(header, start, end - start), "; CHARSET=\"a\\\",;b\""_ns);
+
+  net_ParseContentType("junk, */*"_ns, type, charset, &hadCharset, &start, &end);
+  EXPECT_FALSE(hadCharset);
+  EXPECT_EQ(type, "Text/Plain"_ns);
+  EXPECT_EQ(charset, "a\",;b"_ns);
+  EXPECT_EQ(start, header.Find("; CHARSET"));
+  EXPECT_EQ(end, header.Find(", text/plain"));
+}
+
+TEST(ContentTypeParsing, ResponseTypeChangeClearsCharset)
+{
+  nsCString type, charset;
+  bool hadCharset;
+  int32_t start, end;
+  auto header = "text/html;charset=utf-8, APPLICATION/XML;x=1"_ns;
+  net_ParseContentType(header, type, charset, &hadCharset, &start, &end);
+  EXPECT_EQ(type, "application/xml"_ns);
+  EXPECT_TRUE(hadCharset);
+  EXPECT_TRUE(charset.IsEmpty());
+  EXPECT_EQ(start, header.Find(";x=1"));
+  EXPECT_EQ(start, end);
+}
+
+TEST(ContentTypeParsing, StrictRequestList)
+{
+  nsCString type, charset;
+  bool hadCharset;
+  net_ParseRequestContentType("TEXT/PLAIN; charset=\"a,b\""_ns, type, charset,
+                              &hadCharset);
+  EXPECT_TRUE(hadCharset);
+  EXPECT_EQ(type, "text/plain"_ns);
+  EXPECT_EQ(charset, "a,b"_ns);
+  net_ParseRequestContentType("text/plain, text/html"_ns, type, charset,
+                              &hadCharset);
+  EXPECT_FALSE(hadCharset);
+  EXPECT_TRUE(type.IsEmpty());
+  EXPECT_TRUE(charset.IsEmpty());
+}
+
 TEST(TestHttpResponseHead, MoveConstructor)
 {
   // Construct an initial response head

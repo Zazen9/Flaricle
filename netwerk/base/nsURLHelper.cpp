@@ -319,194 +319,6 @@ repeat:
   return (char*)iter;
 }
 
-#define HTTP_LWS " \t"
-
-// Return the index of the closing quote of the string, if any
-static uint32_t net_FindStringEnd(const nsCString& flatStr,
-                                  uint32_t stringStart, char stringDelim) {
-  NS_ASSERTION(stringStart < flatStr.Length() &&
-                   flatStr.CharAt(stringStart) == stringDelim &&
-                   (stringDelim == '"' || stringDelim == '\''),
-               "Invalid stringStart");
-
-  const char set[] = {stringDelim, '\\', '\0'};
-  do {
-    // stringStart points to either the start quote or the last
-    // escaped char (the char following a '\\')
-
-    // Write to searchStart here, so that when we get back to the
-    // top of the loop right outside this one we search from the
-    // right place.
-    uint32_t stringEnd = flatStr.FindCharInSet(set, stringStart + 1);
-    if (stringEnd == uint32_t(kNotFound)) return flatStr.Length();
-
-    if (flatStr.CharAt(stringEnd) == '\\') {
-      // Hit a backslash-escaped char.  Need to skip over it.
-      stringStart = stringEnd + 1;
-      if (stringStart == flatStr.Length()) return stringStart;
-
-      // Go back to looking for the next escape or the string end
-      continue;
-    }
-
-    return stringEnd;
-
-  } while (true);
-
-  MOZ_ASSERT_UNREACHABLE("How did we get here?");
-  return flatStr.Length();
-}
-
-static uint32_t net_FindMediaDelimiter(const nsCString& flatStr,
-                                       uint32_t searchStart, char delimiter) {
-  do {
-    // searchStart points to the spot from which we should start looking
-    // for the delimiter.
-    const char delimStr[] = {delimiter, '"', '\0'};
-    uint32_t curDelimPos = flatStr.FindCharInSet(delimStr, searchStart);
-    if (curDelimPos == uint32_t(kNotFound)) return flatStr.Length();
-
-    char ch = flatStr.CharAt(curDelimPos);
-    if (ch == delimiter) {
-      // Found delimiter
-      return curDelimPos;
-    }
-
-    // We hit the start of a quoted string.  Look for its end.
-    searchStart = net_FindStringEnd(flatStr, curDelimPos, ch);
-    if (searchStart == flatStr.Length()) return searchStart;
-
-    ++searchStart;
-
-    // searchStart now points to the first char after the end of the
-    // string, so just go back to the top of the loop and look for
-    // |delimiter| again.
-  } while (true);
-
-  MOZ_ASSERT_UNREACHABLE("How did we get here?");
-  return flatStr.Length();
-}
-
-// aOffset should be added to aCharsetStart and aCharsetEnd if this
-// function sets them.
-static void net_ParseMediaType(const nsACString& aMediaTypeStr,
-                               nsACString& aContentType,
-                               nsACString& aContentCharset, int32_t aOffset,
-                               bool* aHadCharset, int32_t* aCharsetStart,
-                               int32_t* aCharsetEnd, bool aStrict) {
-  const nsCString& flatStr = PromiseFlatCString(aMediaTypeStr);
-  const char* start = flatStr.get();
-  const char* end = start + flatStr.Length();
-
-  // Trim LWS leading and trailing whitespace from type.
-  const char* type = net_FindCharNotInSet(start, end, HTTP_LWS);
-  const char* typeEnd = net_FindCharInSet(type, end, HTTP_LWS ";");
-
-  const char* charset = "";
-  const char* charsetEnd = charset;
-  int32_t charsetParamStart = 0;
-  int32_t charsetParamEnd = 0;
-
-  uint32_t consumed = typeEnd - type;
-
-  // Iterate over parameters
-  bool typeHasCharset = false;
-  uint32_t paramStart = flatStr.FindChar(';', typeEnd - start);
-  if (paramStart != uint32_t(kNotFound)) {
-    // We have parameters.  Iterate over them.
-    uint32_t curParamStart = paramStart + 1;
-    do {
-      uint32_t curParamEnd =
-          net_FindMediaDelimiter(flatStr, curParamStart, ';');
-
-      const char* paramName = net_FindCharNotInSet(
-          start + curParamStart, start + curParamEnd, HTTP_LWS);
-      static const char charsetStr[] = "charset=";
-      if (nsCRT::strncasecmp(paramName, charsetStr, sizeof(charsetStr) - 1) ==
-          0) {
-        charset = paramName + sizeof(charsetStr) - 1;
-        charsetEnd = start + curParamEnd;
-        typeHasCharset = true;
-        charsetParamStart = curParamStart - 1;
-        charsetParamEnd = curParamEnd;
-      }
-
-      consumed = curParamEnd;
-      curParamStart = curParamEnd + 1;
-    } while (curParamStart < flatStr.Length());
-  }
-
-  bool charsetNeedsQuotedStringUnescaping = false;
-  if (typeHasCharset) {
-    // Trim LWS leading and trailing whitespace from charset.
-    charset = net_FindCharNotInSet(charset, charsetEnd, HTTP_LWS);
-    if (*charset == '"') {
-      charsetNeedsQuotedStringUnescaping = true;
-      charsetEnd =
-          start + net_FindStringEnd(flatStr, charset - start, *charset);
-      charset++;
-      NS_ASSERTION(charsetEnd >= charset, "Bad charset parsing");
-    } else {
-      charsetEnd = net_FindCharInSet(charset, charsetEnd, HTTP_LWS ";");
-    }
-  }
-
-  // if the server sent "*/*", it is meaningless, so do not store it.
-  // also, if type is the same as aContentType, then just update the
-  // charset.  however, if charset is empty and aContentType hasn't
-  // changed, then don't wipe-out an existing aContentCharset.  We
-  // also want to reject a mime-type if it does not include a slash.
-  // some servers give junk after the charset parameter, which may
-  // include a comma, so this check makes us a bit more tolerant.
-
-  if (type != typeEnd && memchr(type, '/', typeEnd - type) != nullptr &&
-      (aStrict ? (net_FindCharNotInSet(start + consumed, end, HTTP_LWS) == end)
-               : (strncmp(type, "*/*", typeEnd - type) != 0))) {
-    // Common case here is that aContentType is empty
-    bool eq = !aContentType.IsEmpty() &&
-              aContentType.Equals(Substring(type, typeEnd),
-                                  nsCaseInsensitiveCStringComparator);
-    if (!eq) {
-      aContentType.Assign(type, typeEnd - type);
-      ToLowerCase(aContentType);
-    }
-
-    if ((!eq && *aHadCharset) || typeHasCharset) {
-      *aHadCharset = true;
-      if (charsetNeedsQuotedStringUnescaping) {
-        // parameters using the "quoted-string" syntax need
-        // backslash-escapes to be unescaped (see RFC 2616 Section 2.2)
-        aContentCharset.Truncate();
-        for (const char* c = charset; c != charsetEnd; c++) {
-          if (*c == '\\' && c + 1 != charsetEnd) {
-            // eat escape
-            c++;
-          }
-          aContentCharset.Append(*c);
-        }
-      } else {
-        aContentCharset.Assign(charset, charsetEnd - charset);
-      }
-      if (typeHasCharset) {
-        *aCharsetStart = charsetParamStart + aOffset;
-        *aCharsetEnd = charsetParamEnd + aOffset;
-      }
-    }
-    // Only set a new charset position if this is a different type
-    // from the last one we had and it doesn't already have a
-    // charset param.  If this is the same type, we probably want
-    // to leave the charset position on its first occurrence.
-    if (!eq && !typeHasCharset) {
-      int32_t charsetStart = int32_t(paramStart);
-      if (charsetStart == kNotFound) charsetStart = flatStr.Length();
-
-      *aCharsetEnd = *aCharsetStart = charsetStart + aOffset;
-    }
-  }
-}
-
-#undef HTTP_LWS
-
 void net_ParseContentType(const nsACString& aHeaderStr,
                           nsACString& aContentType, nsACString& aContentCharset,
                           bool* aHadCharset) {
@@ -519,94 +331,33 @@ void net_ParseContentType(const nsACString& aHeaderStr,
                           nsACString& aContentType, nsACString& aContentCharset,
                           bool* aHadCharset, int32_t* aCharsetStart,
                           int32_t* aCharsetEnd) {
-  //
-  // Augmented BNF (from RFC 2616 section 3.7):
-  //
-  //   header-value = media-type *( LWS "," LWS media-type )
-  //   media-type   = type "/" subtype *( LWS ";" LWS parameter )
-  //   type         = token
-  //   subtype      = token
-  //   parameter    = attribute "=" value
-  //   attribute    = token
-  //   value        = token | quoted-string
-  //
-  //
-  // Examples:
-  //
-  //   text/html
-  //   text/html, text/html
-  //   text/html,text/html; charset=ISO-8859-1
-  //   text/html,text/html; charset="ISO-8859-1"
-  //   text/html;charset=ISO-8859-1, text/html
-  //   text/html;charset='ISO-8859-1', text/html
-  //   application/octet-stream
-  //
-
-  *aHadCharset = false;
-  const nsCString& flatStr = PromiseFlatCString(aHeaderStr);
-
-  // iterate over media-types.  Note that ',' characters can happen
-  // inside quoted strings, so we need to watch out for that.
-  uint32_t curTypeStart = 0;
-  do {
-    // curTypeStart points to the start of the current media-type.  We want
-    // to look for its end.
-    uint32_t curTypeEnd = net_FindMediaDelimiter(flatStr, curTypeStart, ',');
-
-    // At this point curTypeEnd points to the spot where the media-type
-    // starting at curTypeEnd ends.  Time to parse that!
-    net_ParseMediaType(
-        Substring(flatStr, curTypeStart, curTypeEnd - curTypeStart),
-        aContentType, aContentCharset, curTypeStart, aHadCharset, aCharsetStart,
-        aCharsetEnd, false);
-
-    // And let's move on to the next media-type
-    curTypeStart = curTypeEnd + 1;
-  } while (curTypeStart < flatStr.Length());
+  nsAutoCString type, charset;
+  auto changes = net::rust_net_parse_content_type(&aHeaderStr, &aContentType,
+                                                  false, &type, &charset);
+  if (changes.changed_type) {
+    aContentType = std::move(type);
+  }
+  *aHadCharset = changes.had_charset;
+  if (changes.had_charset) {
+    aContentCharset = std::move(charset);
+  }
+  if (changes.parameter_start >= 0) {
+    *aCharsetStart = changes.parameter_start;
+    *aCharsetEnd = changes.parameter_end;
+  }
 }
 
 void net_ParseRequestContentType(const nsACString& aHeaderStr,
                                  nsACString& aContentType,
                                  nsACString& aContentCharset,
                                  bool* aHadCharset) {
-  //
-  // Augmented BNF (from RFC 7231 section 3.1.1.1):
-  //
-  //   media-type   = type "/" subtype *( OWS ";" OWS parameter )
-  //   type         = token
-  //   subtype      = token
-  //   parameter    = token "=" ( token / quoted-string )
-  //
-  // Examples:
-  //
-  //   text/html
-  //   text/html; charset=ISO-8859-1
-  //   text/html; charset="ISO-8859-1"
-  //   application/octet-stream
-  //
-
-  aContentType.Truncate();
-  aContentCharset.Truncate();
-  *aHadCharset = false;
-  const nsCString& flatStr = PromiseFlatCString(aHeaderStr);
-
-  // At this point curTypeEnd points to the spot where the media-type
-  // starting at curTypeEnd ends.  Time to parse that!
-  nsAutoCString contentType, contentCharset;
-  bool hadCharset = false;
-  int32_t dummy1, dummy2;
-  uint32_t typeEnd = net_FindMediaDelimiter(flatStr, 0, ',');
-  if (typeEnd != flatStr.Length()) {
-    // We have some stuff left at the end, so this is not a valid
-    // request Content-Type header.
-    return;
-  }
-  net_ParseMediaType(flatStr, contentType, contentCharset, 0, &hadCharset,
-                     &dummy1, &dummy2, true);
-
-  aContentType = std::move(contentType);
-  aContentCharset = std::move(contentCharset);
-  *aHadCharset = hadCharset;
+  nsAutoCString type, charset;
+  const auto& empty = EmptyCString();
+  auto changes = net::rust_net_parse_content_type(&aHeaderStr, &empty, true,
+                                                  &type, &charset);
+  aContentType = std::move(type);
+  aContentCharset = std::move(charset);
+  *aHadCharset = changes.had_charset;
 }
 
 bool net_IsValidDNSHost(const nsACString& host) {
