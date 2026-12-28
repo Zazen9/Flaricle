@@ -262,6 +262,38 @@ fn trim_field_space(field: &[u8]) -> &[u8] {
     &field[start..=end]
 }
 
+fn final_coding_is_chunked(field: &[u8]) -> bool {
+    field
+        .rsplit(|&b| b == b',')
+        .map(trim_field_space)
+        .find(|coding| !coding.is_empty())
+        .is_some_and(|coding| coding.eq_ignore_ascii_case(b"chunked"))
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_final_coding_is_chunked(field: &nsACString) -> bool {
+    final_coding_is_chunked(field)
+}
+
+#[cfg(test)]
+mod transfer_coding_tests {
+    use super::final_coding_is_chunked;
+
+    #[test]
+    fn last_nonempty_coding_controls_framing() {
+        for (field, expected) in [
+            (b"gzip, ChUnKeD \t, ,".as_slice(), true),
+            (b"chunked, gzip", false),
+            (b"chunked ;ext", false),
+            (b"chunked\0", false),
+            (b" , ,", false),
+            (b"", false),
+        ] {
+            assert_eq!(final_coding_is_chunked(field), expected);
+        }
+    }
+}
+
 fn repeated_field(fields: &[u8]) -> Option<&[u8]> {
     let mut values = fields.split(|&b| b == b',').map(trim_field_space);
     let first = values.next()?;

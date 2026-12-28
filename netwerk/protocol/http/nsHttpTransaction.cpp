@@ -24,7 +24,6 @@
 #include "mozilla/glean/NetwerkMetrics.h"
 #include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
 #include "mozilla/net/SSLTokensCache.h"
-#include "nsCharSeparatedTokenizer.h"
 #include "nsComponentManagerUtils.h"  // do_CreateInstance
 #include "nsHttpBasicAuth.h"
 #include "nsHttpChannel.h"
@@ -1567,14 +1566,6 @@ static void MaybeRemoveSSLToken(nsITransportSecurityInfo* aSecurityInfo) {
        static_cast<uint32_t>(rv)));
 }
 
-const int64_t TELEMETRY_REQUEST_SIZE_1M = (int64_t)(1 << 20);
-const int64_t TELEMETRY_REQUEST_SIZE_10M =
-    (int64_t)10 * TELEMETRY_REQUEST_SIZE_1M;
-const int64_t TELEMETRY_REQUEST_SIZE_50M =
-    (int64_t)50 * TELEMETRY_REQUEST_SIZE_1M;
-const int64_t TELEMETRY_REQUEST_SIZE_100M =
-    (int64_t)100 * TELEMETRY_REQUEST_SIZE_1M;
-
 void nsHttpTransaction::Close(nsresult reason) {
   LOG(("nsHttpTransaction::Close [this=%p reason=%" PRIx32 "]\n", this,
        static_cast<uint32_t>(reason)));
@@ -1964,81 +1955,6 @@ void nsHttpTransaction::Close(nsresult reason) {
   const TimingStruct timings = Timings();
   if (timings.responseEnd.IsNull() && !timings.responseStart.IsNull()) {
     SetResponseEnd(TimeStamp::Now());
-  }
-
-  if (!timings.requestStart.IsNull() && !timings.responseEnd.IsNull()) {
-    TimeDuration elapsed = timings.responseEnd - timings.requestStart;
-    double megabits = static_cast<double>(mContentRead) * 8.0 / 1000000.0;
-    uint32_t mbps = static_cast<uint32_t>(megabits / elapsed.ToSeconds());
-    nsAutoCString serverKey;
-
-    switch (mHttpVersion) {
-      case HttpVersion::v1_0:
-      case HttpVersion::v1_1: {
-        if (NS_SUCCEEDED(reason)) {
-          serverKey.Assign(mServerHeader.EqualsLiteral("cloudflare")
-                               ? "h1_cloudflare"_ns
-                               : "h1_others"_ns);
-        }
-        if (mContentRead > TELEMETRY_REQUEST_SIZE_10M) {
-          glean::networking::http_1_download_throughput.AccumulateSingleSample(
-              mbps);
-          if (mContentRead <= TELEMETRY_REQUEST_SIZE_50M) {
-            glean::networking::http_1_download_throughput_10_50
-                .AccumulateSingleSample(mbps);
-          } else if (mContentRead <= TELEMETRY_REQUEST_SIZE_100M) {
-            glean::networking::http_1_download_throughput_50_100
-                .AccumulateSingleSample(mbps);
-          } else {
-            glean::networking::http_1_download_throughput_100
-                .AccumulateSingleSample(mbps);
-          }
-        }
-        break;
-      }
-      case HttpVersion::v2_0: {
-        if (NS_SUCCEEDED(reason)) {
-          serverKey.Assign(mServerHeader.EqualsLiteral("cloudflare")
-                               ? "h2_cloudflare"_ns
-                               : "h2_others"_ns);
-        }
-        if (mContentRead > TELEMETRY_REQUEST_SIZE_10M) {
-          if (mContentRead <= TELEMETRY_REQUEST_SIZE_50M) {
-            glean::networking::http_2_download_throughput_10_50
-                .AccumulateSingleSample(mbps);
-          } else if (mContentRead <= TELEMETRY_REQUEST_SIZE_100M) {
-            glean::networking::http_2_download_throughput_50_100
-                .AccumulateSingleSample(mbps);
-          } else {
-            glean::networking::http_2_download_throughput_100
-                .AccumulateSingleSample(mbps);
-          }
-        }
-        break;
-      }
-      case HttpVersion::v3_0: {
-        if (NS_SUCCEEDED(reason)) {
-          serverKey.Assign(mServerHeader.EqualsLiteral("cloudflare")
-                               ? "h3_cloudflare"_ns
-                               : "h3_others"_ns);
-        }
-        if (mContentRead > TELEMETRY_REQUEST_SIZE_10M) {
-          if (mContentRead <= TELEMETRY_REQUEST_SIZE_50M) {
-            glean::networking::http_3_download_throughput_10_50
-                .AccumulateSingleSample(mbps);
-          } else if (mContentRead <= TELEMETRY_REQUEST_SIZE_100M) {
-            glean::networking::http_3_download_throughput_50_100
-                .AccumulateSingleSample(mbps);
-          } else {
-            glean::networking::http_3_download_throughput_100
-                .AccumulateSingleSample(mbps);
-          }
-        }
-        break;
-      }
-      default:
-        break;
-    }
   }
 
   if (mTrafficCategory != HttpTrafficCategory::eInvalid) {
@@ -2611,14 +2527,7 @@ static bool IsChunkedFinalCoding(const nsHttpResponseHead* aHead) {
   if (NS_FAILED(aHead->GetHeader(nsHttp::Transfer_Encoding, te))) {
     return false;
   }
-  nsAutoCString last;
-  for (const nsACString& coding :
-       nsCCharSeparatedTokenizer(te, ',').ToRange()) {
-    if (!coding.IsEmpty()) {
-      last = coding;
-    }
-  }
-  return last.LowerCaseEqualsLiteral("chunked");
+  return rust_net_final_coding_is_chunked(&te);
 }
 
 nsresult nsHttpTransaction::HandleContentStart() {
@@ -2683,8 +2592,6 @@ nsresult nsHttpTransaction::HandleContentStart() {
       // wait to be called again...
       return NS_OK;
     }
-
-    (void)mResponseHead->GetHeader(nsHttp::Server, mServerHeader);
 
     bool responseChecked = false;
     if (mIsForWebTransport) {
@@ -2775,8 +2682,6 @@ nsresult nsHttpTransaction::HandleContentStart() {
 
     // Remember whether HTTP3 is supported
     mSupportsHTTP3 = nsHttpHandler::IsHttp3SupportedByServer(mResponseHead);
-
-    CollectTelemetryForUploads();
 
     // If we're only connecting then we're going to be upgrading this
     // connection since we were successful. Any data from now on belongs to
@@ -4256,76 +4161,6 @@ nsHttpTransaction::GetName(nsACString& aName) {
 }
 
 bool nsHttpTransaction::GetSupportsHTTP3() { return mSupportsHTTP3; }
-
-void nsHttpTransaction::CollectTelemetryForUploads() {
-  TimingStruct timings;
-  {
-    MutexAutoLock lock(mLock);
-    timings = mTimings;
-  }
-  if ((mRequestSize < TELEMETRY_REQUEST_SIZE_1M) ||
-      timings.requestStart.IsNull() || timings.responseStart.IsNull()) {
-    return;
-  }
-
-  nsAutoCString protocolVersion(nsHttp::GetProtocolVersion(mHttpVersion));
-  TimeDuration sendTime = timings.responseStart - timings.requestStart;
-  double megabits = static_cast<double>(mRequestSize) * 8.0 / 1000000.0;
-  uint32_t mpbs = static_cast<uint32_t>(megabits / sendTime.ToSeconds());
-
-  if (mRequestSize <= TELEMETRY_REQUEST_SIZE_10M) {
-    if (mHttpVersion == HttpVersion::v3_0) {
-      glean::networking::http_3_upload_throughput_1_10.AccumulateSingleSample(
-          mpbs);
-    }
-    return;
-  }
-
-  switch (mHttpVersion) {
-    case HttpVersion::v1_0:
-    case HttpVersion::v1_1:
-      glean::networking::http_1_upload_throughput.AccumulateSingleSample(mpbs);
-      if (mRequestSize <= TELEMETRY_REQUEST_SIZE_50M) {
-        glean::networking::http_1_upload_throughput_10_50
-            .AccumulateSingleSample(mpbs);
-      } else if (mRequestSize <= TELEMETRY_REQUEST_SIZE_100M) {
-        glean::networking::http_1_upload_throughput_50_100
-            .AccumulateSingleSample(mpbs);
-      } else {
-        glean::networking::http_1_upload_throughput_100.AccumulateSingleSample(
-            mpbs);
-      }
-      break;
-    case HttpVersion::v2_0:
-      glean::networking::http_2_upload_throughput.AccumulateSingleSample(mpbs);
-      if (mRequestSize <= TELEMETRY_REQUEST_SIZE_50M) {
-        glean::networking::http_2_upload_throughput_10_50
-            .AccumulateSingleSample(mpbs);
-      } else if (mRequestSize <= TELEMETRY_REQUEST_SIZE_100M) {
-        glean::networking::http_2_upload_throughput_50_100
-            .AccumulateSingleSample(mpbs);
-      } else {
-        glean::networking::http_2_upload_throughput_100.AccumulateSingleSample(
-            mpbs);
-      }
-      break;
-    case HttpVersion::v3_0:
-      glean::networking::http_3_upload_throughput.AccumulateSingleSample(mpbs);
-      if (mRequestSize <= TELEMETRY_REQUEST_SIZE_50M) {
-        glean::networking::http_3_upload_throughput_10_50
-            .AccumulateSingleSample(mpbs);
-      } else if (mRequestSize <= TELEMETRY_REQUEST_SIZE_100M) {
-        glean::networking::http_3_upload_throughput_50_100
-            .AccumulateSingleSample(mpbs);
-      } else {
-        glean::networking::http_3_upload_throughput_100.AccumulateSingleSample(
-            mpbs);
-      }
-      break;
-    default:
-      break;
-  }
-}
 
 void nsHttpTransaction::GetHashKeyOfConnectionEntry(nsACString& aResult) {
   MutexAutoLock lock(mLock);

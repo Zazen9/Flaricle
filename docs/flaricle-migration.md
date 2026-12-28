@@ -100,6 +100,8 @@ Live HTTP transactions use Rust to locate the status line across input fragments
 
 At the end of each header block Rust classifies the status. A 101 upgrade completes the headers while retaining informational-response timing. A 103 can notify the Early Hints observer before Gecko waits for the next response. Other 1xx codes also resume status detection. Rust unit coverage checks the class boundaries, and `SwitchingProtocolsCompletesHeadersAfterDetach` exercises the native transaction path.
 
+For chunked bodies Rust scans Transfer-Encoding from the end to identify the final nonempty coding. The connection reuse decision still honors other framing conditions, including conflicting Content-Length. The test `last_nonempty_coding_controls_framing` covers trailing separators, mixed case and additional codings.
+
 Rust also frames incoming HTTP/1 header segments in batches of up to 16 using the vendored memchr crate. It reports both consumed wire bytes and normalized lengths for Gecko’s line buffer. The scanner stops at a blank line so body bytes and subsequent responses remain available to their readers. The framing pass also marks when Gecko should append to an unfinished line, unfold a continuation, or parse the previous line. `status_lines_and_folded_fields_across_reads` covers those transitions, including whitespace immediately after the status line. The Rust test `wire_lengths_and_normalized_lengths` covers mixed delimiters, a trailing CR, the body boundary and batch rollover.
 
 When the next segment in the batch confirms a complete line can be parsed, Gecko can borrow its bytes through that parse. Split lines, folds with buffered content, and lines at the end of a batch still use the transaction buffer. The native `BorrowedAndFoldedResponseFields` case reads both kinds of field after the receive buffer has been released.
@@ -213,6 +215,8 @@ Ordinary user-initiated redirect sign-in proceeds without an extra Flaricle prom
 If the browser cannot reliably identify result delivery, use a provider-supported popup or full-page flow. If neither is available, explain the limitation and keep storage partitioned. Test continuing in a second tab after closing the first, revocation when the last requesting-site tab closes, completion with both tabs still open, delayed session creation, cancellation, prompt denial, expiry during verification, unrelated tabs, third-party redirects, and crash/session restore. Use a controllable clock to test access immediately before and at expiry. [Storage Access API](https://developer.mozilla.org/en-US/docs/Web/API/Storage_Access_API)
 
 ## Telemetry removal
+
+HTTP transactions no longer calculate or record upload and download throughput distributions or retain a copy of the Server header for throughput classification. The 25 Glean metrics and their generated type declarations have been removed.
 
 The Alt-Svc cache no longer collects expired HTTP/3 mapping ages or counts route target changes. Both Glean definitions and their recording sites have been removed.
 

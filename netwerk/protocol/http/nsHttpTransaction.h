@@ -636,8 +636,6 @@ class nsHttpTransaction final : public nsAHttpTransaction,
   // (see TokenBucketCancelable::mEvent), so this must be weak to avoid a cycle.
   nsWeakPtr mTokenBucketCancel;
 
-  void CollectTelemetryForUploads();
-
  public:
   ClassOfService GetClassOfService() {
     return {mClassOfServiceFlags, mClassOfServiceIncremental};
@@ -760,7 +758,6 @@ class nsHttpTransaction final : public nsAHttpTransaction,
   nsCString mHashKeyOfConnectionEntry MOZ_GUARDED_BY(mLock);
   // The CNAME of the host, or empty if none.
   nsCString mCname;
-  nsCString mServerHeader;
 
   nsCOMPtr<WebTransportSessionEventListener> mWebTransportSessionEventListener
       MOZ_GUARDED_BY(mLock);
