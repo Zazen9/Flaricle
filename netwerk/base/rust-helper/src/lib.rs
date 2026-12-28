@@ -334,25 +334,46 @@ pub extern "C" fn rust_net_host_ends_in_number(host: &nsACString) -> bool {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn rust_net_is_absolute_url(uri: &nsACString) -> bool {
-    // Only the authority form overrides a base URI in nsStandardURL::Init.
-    let mut bytes = uri
-        .iter()
-        .copied()
-        .skip_while(|&byte| byte <= b' ')
-        .filter(|byte| !matches!(byte, b'\r' | b'\n' | b'\t'));
-    if !bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic()) {
-        return false;
+fn is_url_tab_or_newline(byte: u8) -> bool {
+    matches!(byte, b'\r' | b'\n' | b'\t')
+}
+
+// Return the original scheme bytes and the suffix after the colon. Leading C0
+// and space are discarded; within the scheme only tab, CR and LF are ignored.
+fn split_url_scheme(uri: &[u8]) -> Option<(&[u8], &[u8])> {
+    let start = uri.iter().position(|&byte| byte > b' ')?;
+    let uri = &uri[start..];
+    if !uri.first()?.is_ascii_alphabetic() {
+        return None;
     }
-    bytes.find(|&byte| !is_valid_scheme_char(byte)) == Some(b':')
-        && bytes.next() == Some(b'/')
-        && bytes.next() == Some(b'/')
+    let end = uri
+        .iter()
+        .position(|&byte| !is_valid_scheme_char(byte) && !is_url_tab_or_newline(byte))?;
+    let (scheme, rest) = uri.split_at(end);
+    Some((scheme, rest.strip_prefix(b":")?))
 }
 
 #[no_mangle]
-pub extern "C" fn rust_net_is_valid_scheme_char(a_char: u8) -> bool {
-    is_valid_scheme_char(a_char)
+pub extern "C" fn rust_net_is_absolute_url(uri: &nsACString) -> bool {
+    // Only the authority form overrides a base URI in nsStandardURL::Init.
+    let Some((_, rest)) = split_url_scheme(uri) else {
+        return false;
+    };
+    let mut bytes = rest.iter().copied().filter(|&b| !is_url_tab_or_newline(b));
+    bytes.next() == Some(b'/') && bytes.next() == Some(b'/')
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_extract_scheme(uri: &nsACString, normalized: &mut nsACString) -> bool {
+    let Some((scheme, _)) = split_url_scheme(uri) else {
+        return false;
+    };
+    normalized.truncate();
+    for part in scheme.split(|&byte| is_url_tab_or_newline(byte)) {
+        normalized.append(part);
+    }
+    normalized.to_mut().make_ascii_lowercase();
+    true
 }
 
 #[no_mangle]

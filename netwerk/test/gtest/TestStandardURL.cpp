@@ -79,6 +79,25 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, ExtractScheme)
+{
+  nsAutoCString scheme;
+  EXPECT_EQ(NS_OK, net_ExtractURLScheme("\0\x1f X+1.-\r\nZ\t:data"_ns, scheme));
+  EXPECT_EQ("x+1.-z"_ns, scheme);
+  EXPECT_EQ(NS_OK, net_ExtractURLScheme("A:"_ns, scheme));
+  EXPECT_EQ("a"_ns, scheme);
+
+  for (const auto& invalid : {""_ns, "1x:"_ns, "a"_ns, "s p:"_ns,
+                              "ab\0c:"_ns, "a\vb:"_ns, "a\xff:"_ns}) {
+    EXPECT_EQ(NS_ERROR_MALFORMED_URI, net_ExtractURLScheme(invalid, scheme));
+    EXPECT_EQ("a"_ns, scheme);
+  }
+
+  nsCString aliased("HtTp://host"_ns);
+  EXPECT_EQ(NS_OK, net_ExtractURLScheme(aliased, aliased));
+  EXPECT_EQ("http"_ns, aliased);
+}
+
 TEST(TestStandardURL, AbsoluteURLOverridesBase)
 {
   EXPECT_TRUE(net_IsAbsoluteURL("https://example.org"_ns));

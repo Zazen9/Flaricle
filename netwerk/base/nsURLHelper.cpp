@@ -14,7 +14,6 @@
 #include "mozilla/Preferences.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/TextUtils.h"
-#include "mozilla/Tokenizer.h"
 #include "mozilla/net/DNS.h"
 #include "mozilla/net/rust_helper.h"
 #include "nsASCIIMask.h"
@@ -360,42 +359,13 @@ mozilla::Maybe<mozilla::CompactPair<uint32_t, uint32_t>> net_CoalesceDirs(
 // scheme fu
 //----------------------------------------------------------------------------
 
-static bool net_IsValidSchemeChar(const char aChar) {
-  return mozilla::net::rust_net_is_valid_scheme_char(aChar);
-}
-
-/* Extract URI-Scheme if possible */
 nsresult net_ExtractURLScheme(const nsACString& inURI, nsACString& scheme) {
-  nsACString::const_iterator start, end;
-  inURI.BeginReading(start);
-  inURI.EndReading(end);
-
-  // Strip C0 and space from begining
-  while (start != end) {
-    if ((uint8_t)*start > 0x20) {
-      break;
-    }
-    start++;
-  }
-
-  Tokenizer p(Substring(start, end), "\r\n\t");
-  p.Record();
-  if (!p.CheckChar(IsAsciiAlpha)) {
-    // First char must be alpha
+  // The output may be the same string as the input.
+  nsAutoCString normalized;
+  if (!mozilla::net::rust_net_extract_scheme(&inURI, &normalized)) {
     return NS_ERROR_MALFORMED_URI;
   }
-
-  while (p.CheckChar(net_IsValidSchemeChar) || p.CheckWhite()) {
-    // Skip valid scheme characters or \r\n\t
-  }
-
-  if (!p.CheckChar(':')) {
-    return NS_ERROR_MALFORMED_URI;
-  }
-
-  p.Claim(scheme);
-  scheme.StripTaggedASCII(ASCIIMask::MaskCRLFTab());
-  ToLowerCase(scheme);
+  scheme = std::move(normalized);
   return NS_OK;
 }
 
