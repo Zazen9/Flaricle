@@ -21,10 +21,8 @@ import { subscribePanelListToggle } from "content-src/lib/panel-list-utils";
 import React from "react";
 import { ScreenshotUtils } from "content-src/lib/screenshot-utils";
 import { TOP_SITES_MAX_SITES_PER_ROW } from "common/Reducers.sys.mjs";
-import { TopSiteImpressionWrapper } from "./TopSiteImpressionWrapper";
 import { connect } from "react-redux";
 
-const NEWTAB_SOURCE = "newtab";
 const PREF_OHTTP_UNIFIED_ADS = "unifiedAds.ohttp.enabled";
 const PREF_OHTTP_UNIFIED_ADS_TILE_IMAGES =
   "unifiedAds.tiles.ohttpImages.enabled";
@@ -276,15 +274,8 @@ export class TopSiteLink extends React.PureComponent {
   }
 
   render() {
-    const {
-      children,
-      className,
-      isDraggable,
-      link,
-      onClick,
-      title,
-      visibleTopSites,
-    } = this.props;
+    const { children, className, isDraggable, link, onClick, title } =
+      this.props;
 
     const topSiteOuterClassName = `top-site-outer${
       className ? ` ${className}` : ""
@@ -313,52 +304,6 @@ export class TopSiteLink extends React.PureComponent {
         onDragStart: this.onDragEvent,
         onMouseDown: this.onDragEvent,
       };
-    }
-
-    let impressionStats = null;
-    if (isSponsored(link)) {
-      // Record impressions for sponsored tiles.
-      impressionStats = (
-        <TopSiteImpressionWrapper
-          actionType={at.TOP_SITES_SPONSORED_IMPRESSION_STATS}
-          tile={{
-            position: this.props.index,
-            tile_id: link.sponsored_tile_id || -1,
-            reporting_url: link.sponsored_impression_url,
-            advertiser_name: title.toLocaleLowerCase(),
-            source: NEWTAB_SOURCE,
-            visible_topsites: visibleTopSites,
-            frecency_boosted: link.type === "frecency-boost",
-            attribution: link.attribution,
-            is_ad_eligible_position: link.is_ad_eligible_position,
-          }}
-          // For testing.
-          IntersectionObserver={this.props.IntersectionObserver}
-          document={this.props.document}
-          dispatch={this.props.dispatch}
-        />
-      );
-    } else {
-      // Record impressions for organic tiles.
-      impressionStats = (
-        <TopSiteImpressionWrapper
-          actionType={at.TOP_SITES_ORGANIC_IMPRESSION_STATS}
-          tile={{
-            position: this.props.index,
-            source: NEWTAB_SOURCE,
-            isPinned: this.props.link.isPinned,
-            guid: this.props.link.guid,
-            visible_topsites: visibleTopSites,
-            smart_scores: this.props.link.scores,
-            smart_weights: this.props.link.weights,
-            is_ad_eligible_position: this.props.link.is_ad_eligible_position,
-          }}
-          // For testing.
-          IntersectionObserver={this.props.IntersectionObserver}
-          document={this.props.document}
-          dispatch={this.props.dispatch}
-        />
-      );
     }
 
     return (
@@ -440,7 +385,6 @@ export class TopSiteLink extends React.PureComponent {
             </div>
           </a>
           {children}
-          {impressionStats}
           <TopSitesHoverCard link={link} />
         </div>
         {this.props.addButton}
@@ -570,24 +514,7 @@ export class TopSite extends React.PureComponent {
     return { value };
   }
 
-  userEvent(event) {
-    this.props.dispatch(
-      ac.UserEvent(
-        Object.assign(
-          {
-            event,
-            source: TOP_SITES_SOURCE,
-            action_position: this.props.index,
-          },
-          this._getTelemetryInfo()
-        )
-      )
-    );
-  }
-
   onLinkClick(event) {
-    this.userEvent("CLICK");
-
     // Specially handle a top site link click for "typed" frecency bonus as
     // specified as a property on the link.
     event.preventDefault();
@@ -596,53 +523,19 @@ export class TopSite extends React.PureComponent {
       this.props.dispatch(
         ac.OnlyToMain({
           type: at.OPEN_LINK,
-          data: Object.assign(this.props.link, {
+          data: {
+            url: this.props.link.url,
+            where: this.props.link.where,
+            referrer: this.props.link.referrer,
+            typedBonus: this.props.link.typedBonus,
+            original_url: this.props.link.original_url,
+            type: this.props.link.type,
+            open_url: this.props.link.open_url,
             event: { altKey, button, ctrlKey, metaKey, shiftKey },
             is_sponsored: !!this.props.link.sponsored_tile_id,
-            dwell_label: isSponsored(this.props.link)
-              ? "topsite_sponsored"
-              : "topsite_organic",
-          }),
+          },
         })
       );
-
-      if (isSponsored(this.props.link)) {
-        // Record a click for a sponsored tile.
-        const title = this.props.link.label || this.props.link.hostname;
-        this.props.dispatch(
-          ac.OnlyToMain({
-            type: at.TOP_SITES_SPONSORED_IMPRESSION_STATS,
-            data: {
-              type: "click",
-              position: this.props.index,
-              tile_id: this.props.link.sponsored_tile_id || -1,
-              reporting_url: this.props.link.sponsored_click_url,
-              advertiser_name: title.toLocaleLowerCase(),
-              source: NEWTAB_SOURCE,
-              visible_topsites: this.props.visibleTopSites,
-              frecency_boosted: this.props.link.type === "frecency-boost",
-              attribution: this.props.link.attribution,
-            },
-          })
-        );
-      } else {
-        // Record a click for an organic tile.
-        this.props.dispatch(
-          ac.OnlyToMain({
-            type: at.TOP_SITES_ORGANIC_IMPRESSION_STATS,
-            data: {
-              type: "click",
-              position: this.props.index,
-              source: NEWTAB_SOURCE,
-              isPinned: this.props.link.isPinned,
-              guid: this.props.link.guid,
-              visible_topsites: this.props.visibleTopSites,
-              smart_scores: this.props.link.scores,
-              smart_weights: this.props.link.weights,
-            },
-          })
-        );
-      }
     } else {
       this.props.dispatch(
         ac.OnlyToMain({
@@ -1108,7 +1001,6 @@ export class _TopSiteList extends React.PureComponent {
             onFocus={() => {
               this.onTopsiteFocus(i);
             }}
-            visibleTopSites={this.props.visibleTopSites}
             addButton={addButton}
           />
         );

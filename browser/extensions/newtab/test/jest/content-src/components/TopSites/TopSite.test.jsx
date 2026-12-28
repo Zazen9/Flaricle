@@ -8,7 +8,6 @@ import {
   _TopSiteList as TopSiteList,
 } from "content-src/components/TopSites/TopSite";
 import { buildTopSitesList } from "content-src/components/TopSites/TopSiteListContainer";
-import { INTERSECTION_RATIO } from "content-src/components/TopSites/TopSiteImpressionWrapper";
 import { PanelListItems } from "content-src/components/LinkMenu/PanelListItems";
 import { actionTypes as at } from "common/Actions.mjs";
 import {
@@ -386,21 +385,6 @@ describe("<TopSite>", () => {
     link = { url: "https://foo.com", screenshot: "foo.jpg", hostname: "foo" };
   });
 
-  // Build IntersectionObserver class with the arg `entries` for the intersect callback.
-  function buildIntersectionObserver(entries) {
-    return class {
-      constructor(callback) {
-        this.callback = callback;
-      }
-
-      observe() {
-        this.callback(entries);
-      }
-
-      unobserve() {}
-    };
-  }
-
   // The legacy test shallow-rendered <TopSite>; RTL does a full mount, so its
   // connected children need a redux Provider. A ref exposes the instance for the
   // white-box PanelListItems-prop assertions.
@@ -579,167 +563,68 @@ describe("<TopSite>", () => {
       expect(ids).not.toContain("newtab-menu-report-this-ad");
     });
   });
-  it("should record impressions for visible organic Top Sites", () => {
-    const dispatch = jest.fn();
-    renderTopSite({
-      link,
-      index: 3,
-      dispatch,
-      IntersectionObserver: buildIntersectionObserver([
-        {
-          isIntersecting: true,
-          intersectionRatio: INTERSECTION_RATIO,
-        },
-      ]),
-      document: {
-        visibilityState: "visible",
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-      },
-    });
-
-    expect(dispatch).toHaveBeenCalledTimes(1);
-
-    const [[action]] = dispatch.mock.calls;
-    expect(action.type).toBe(at.TOP_SITES_ORGANIC_IMPRESSION_STATS);
-
-    expect(action.data.type).toBe("impression");
-    expect(action.data.source).toBe("newtab");
-    expect(action.data.position).toBe(3);
-  });
-  it("should record impressions for visible sponsored Top Sites", () => {
-    const dispatch = jest.fn();
-    renderTopSite({
-      link: Object.assign({}, link, {
-        sponsored_position: 2,
-        sponsored_tile_id: 12345,
-        sponsored_impression_url: "https://impression.example.com/",
-      }),
-      index: 3,
-      dispatch,
-      IntersectionObserver: buildIntersectionObserver([
-        {
-          isIntersecting: true,
-          intersectionRatio: INTERSECTION_RATIO,
-        },
-      ]),
-      document: {
-        visibilityState: "visible",
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-      },
-    });
-
-    expect(dispatch).toHaveBeenCalledTimes(1);
-
-    const [[action]] = dispatch.mock.calls;
-    expect(action.type).toBe(at.TOP_SITES_SPONSORED_IMPRESSION_STATS);
-
-    expect(action.data.type).toBe("impression");
-    expect(action.data.tile_id).toBe(12345);
-    expect(action.data.source).toBe("newtab");
-    expect(action.data.position).toBe(3);
-    expect(action.data.reporting_url).toBe("https://impression.example.com/");
-    expect(action.data.advertiser_name).toBe("foo");
-  });
-
-  describe("#onLinkClick", () => {
-    function clickLink(props) {
+  it.each([false, true])(
+    "opens the visible tile with only its navigation action (sponsored=%s)",
+    sponsored => {
       const dispatch = jest.fn();
-      const { container } = renderTopSite({ ...props, dispatch });
-      // Ignore any impression pings fired while mounting; only the click matters.
-      dispatch.mockClear();
-      fireEvent.click(container.querySelector("a.top-site-button"));
-      return dispatch;
-    }
-
-    it("should call dispatch when the link is clicked", () => {
-      const dispatch = clickLink({ link, index: 3 });
-
-      const [[userEvent]] = dispatch.mock.calls;
-      expect(userEvent.type).toBe(at.TELEMETRY_USER_EVENT);
-      expect(userEvent.data.event).toBe("CLICK");
-      expect(userEvent.data.source).toBe("TOP_SITES");
-      expect(userEvent.data.action_position).toBe(3);
-
-      const [, [openLink]] = dispatch.mock.calls;
-      expect(openLink.type).toBe(at.OPEN_LINK);
-
-      // Organic Top Site click event.
-      const [, , [organicClick]] = dispatch.mock.calls;
-      expect(organicClick.type).toBe(at.TOP_SITES_ORGANIC_IMPRESSION_STATS);
-      expect(organicClick.data.type).toBe("click");
-      expect(organicClick.data.source).toBe("newtab");
-      expect(organicClick.data.position).toBe(3);
-    });
-    it("should dispatch a UserEventAction with the right data", () => {
-      const dispatch = clickLink({
-        link: Object.assign({}, link, {
-          iconType: "rich_icon",
-          isPinned: true,
-        }),
-        index: 3,
-      });
-
-      const [[action]] = dispatch.mock.calls;
-      expect(action.type).toBe(at.TELEMETRY_USER_EVENT);
-      expect(action.data.event).toBe("CLICK");
-      expect(action.data.source).toBe("TOP_SITES");
-      expect(action.data.action_position).toBe(3);
-      expect(action.data.value.card_type).toBe("pinned");
-      expect(action.data.value.icon_type).toBe("rich_icon");
-    });
-    it("should dispatch a UserEventAction with the right data for search top site", () => {
-      const siteInfo = {
-        iconType: "tippytop",
-        isPinned: true,
-        searchTopSite: true,
-        hostname: "google",
-        label: "@google",
-      };
-      const dispatch = clickLink({
-        link: Object.assign({}, link, siteInfo),
-        index: 3,
-      });
-
-      const [[action]] = dispatch.mock.calls;
-      expect(action.type).toBe(at.TELEMETRY_USER_EVENT);
-      expect(action.data.event).toBe("CLICK");
-      expect(action.data.source).toBe("TOP_SITES");
-      expect(action.data.action_position).toBe(3);
-      expect(action.data.value.card_type).toBe("search");
-      expect(action.data.value.icon_type).toBe("tippytop");
-      expect(action.data.value.search_vendor).toBe("google");
-    });
-    it("should dispatch OPEN_LINK with the right data", () => {
-      const dispatch = clickLink({
-        link: Object.assign({}, link, { typedBonus: true }),
-        index: 3,
-      });
-
-      const [, [action]] = dispatch.mock.calls;
-      expect(action.type).toBe(at.OPEN_LINK);
-      expect(action.data.typedBonus).toBe(true);
-    });
-    it("should label an organic tile's OPEN_LINK for dwell time", () => {
-      const dispatch = clickLink({ link, index: 3 });
-
-      const [, [action]] = dispatch.mock.calls;
-      expect(action.data).toHaveProperty("dwell_label", "topsite_organic");
-      expect(action.data).toHaveProperty("is_sponsored", false);
-    });
-    it("should label a sponsored tile's OPEN_LINK for dwell time", () => {
-      const dispatch = clickLink({
-        link: Object.assign({}, link, {
-          sponsored_position: 1,
+      const tile = {
+        ...link,
+        typedBonus: true,
+        ...(sponsored && {
+          sponsored_position: 2,
           sponsored_tile_id: 12345,
+          sponsored_click_url: "https://report.example/click",
+          sponsored_impression_url: "https://report.example/view",
         }),
+      };
+      const observer = jest.fn(callback => ({
+        observe: () =>
+          callback([{ isIntersecting: true, intersectionRatio: 1 }]),
+        unobserve: jest.fn(),
+      }));
+      const { container } = renderTopSite({
+        link: tile,
         index: 3,
+        dispatch,
+        document: { visibilityState: "visible" },
+        IntersectionObserver: observer,
       });
+      expect(observer).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+      fireEvent.click(container.querySelector("a.top-site-button"), {
+        ctrlKey: true,
+      });
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      const [[action]] = dispatch.mock.calls;
+      expect(action.type).toBe(at.OPEN_LINK);
+      expect(action.data).toMatchObject({
+        url: tile.url,
+        is_sponsored: sponsored,
+        typedBonus: true,
+        event: { ctrlKey: true },
+      });
+      for (const key of [
+        "dwell_label",
+        "sponsored_click_url",
+        "sponsored_impression_url",
+        "screenshot",
+      ]) {
+        expect(action.data).not.toHaveProperty(key);
+      }
+    }
+  );
 
-      const [, [action]] = dispatch.mock.calls;
-      expect(action.data).toHaveProperty("dwell_label", "topsite_sponsored");
-      expect(action.data).toHaveProperty("is_sponsored", true);
+  it("fills the search term with only the shortcut action", () => {
+    const dispatch = jest.fn();
+    const { container } = renderTopSite({
+      link: { ...link, searchTopSite: true, label: "@search" },
+      dispatch,
+    });
+    fireEvent.click(container.querySelector("a.top-site-button"));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0]).toMatchObject({
+      type: at.FILL_SEARCH_TERM,
+      data: { label: "@search" },
     });
   });
 });

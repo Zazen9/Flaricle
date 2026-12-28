@@ -30,33 +30,12 @@ function topSiteIconType(link) {
   return "no_image";
 }
 
-function getTopSiteGridCols(fallback) {
-  const grid = globalThis.document?.querySelector(".top-sites-list");
-  if (!grid) {
-    return fallback;
-  }
-  return globalThis.getComputedStyle(grid).gridTemplateColumns.split(" ")
-    .length;
-}
-
 export class _TopSites extends React.PureComponent {
   constructor(props) {
     super(props);
     this.onEditFormClose = this.onEditFormClose.bind(this);
     this.onSearchShortcutsFormClose =
       this.onSearchShortcutsFormClose.bind(this);
-  }
-
-  /**
-   * Return the TopSites that are visible based on prefs and window width.
-   */
-  _getVisibleTopSites() {
-    const sitesPerRow = getTopSiteGridCols(this.props.TopSitesMaxSitesPerRow);
-
-    return this.props.TopSites.rows.slice(
-      0,
-      this.props.TopSitesRows * sitesPerRow
-    );
   }
 
   onEditFormClose() {
@@ -70,16 +49,10 @@ export class _TopSites extends React.PureComponent {
   render() {
     const { props } = this;
     const { editForm, showSearchShortcutsForm } = props.TopSites;
-    let visibleTopSites;
     const colors = props.Prefs.values["newNewtabExperience.colors"];
     const ListContainer = props.Prefs.values.topSitesGroupedPins
       ? GroupedTopSiteListContainer
       : TopSiteListContainer;
-
-    // do not run this function when for startup cache
-    if (!props.App.isForStartupCache.TopSites) {
-      visibleTopSites = this._getVisibleTopSites()?.length;
-    }
 
     return (
       <ComponentPerfTimer
@@ -95,7 +68,6 @@ export class _TopSites extends React.PureComponent {
             dispatch={props.dispatch}
             topSiteIconType={topSiteIconType}
             colors={colors}
-            visibleTopSites={visibleTopSites}
           />
           <div className="edit-topsites-wrapper">
             {editForm && (
@@ -140,7 +112,6 @@ export class _TopSites extends React.PureComponent {
 export const TopSites = connect(state => {
   const prefs = state.Prefs.values;
   return {
-    App: state.App,
     TopSites: state.TopSites,
     Prefs: state.Prefs,
     TopSitesRows: prefs.topSitesRows,

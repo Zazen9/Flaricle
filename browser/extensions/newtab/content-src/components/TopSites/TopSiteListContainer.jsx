@@ -121,7 +121,6 @@ export function TopSiteListContainer(props) {
       dispatch={props.dispatch}
       topSiteIconType={props.topSiteIconType}
       colors={props.colors}
-      visibleTopSites={props.visibleTopSites}
       sites={previewSites || baseSites}
       onDragEvent={onDragEvent}
       draggedSite={draggedSite}
