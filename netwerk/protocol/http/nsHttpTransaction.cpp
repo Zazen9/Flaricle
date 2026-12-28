@@ -2570,21 +2570,14 @@ nsresult nsHttpTransaction::HandleContentStart() {
         case 408: {
           LOG(("408 Server Timeouts"));
 
-          if (mConnection->Version() >= HttpVersion::v2_0) {
-            mForceRestart = true;
-            return NS_ERROR_NET_RESET;
+          const bool multiplexed = mConnection->Version() >= HttpVersion::v2_0;
+          double elapsedMs = 0;
+          if (!multiplexed) {
+            elapsedMs =
+                (TimeStamp::Now() - mConnection->LastWriteTime()).ToMilliseconds();
+            LOG(("408 Server Timeouts %.0fms after last write", elapsedMs));
           }
-
-          // If this error could be due to a persistent connection
-          // reuse then we pass an error code of NS_ERROR_NET_RESET
-          // to trigger the transaction 'restart' mechanism.  We
-          // tell it to reset its response headers so that it will
-          // be ready to receive the new response.
-          TimeDuration elapsed =
-              TimeStamp::Now() - mConnection->LastWriteTime();
-          LOG(("408 Server Timeouts %.0fms after last write",
-               elapsed.ToMilliseconds()));
-          if (elapsed >= TimeDuration::FromSeconds(1)) {
+          if (rust_net_retry_timeout(multiplexed, elapsedMs)) {
             mForceRestart = true;
             return NS_ERROR_NET_RESET;
           }
@@ -2597,34 +2590,29 @@ nsresult nsHttpTransaction::HandleContentStart() {
           m421Received = true;
           mCaps |= NS_HTTP_REFRESH_DNS;
 
-          // retry on a new connection - just in case
-          // See bug 1609410, we can't restart the transaction when
-          // NS_HTTP_STICKY_CONNECTION is set. In the case that a connection
-          // already passed NTLM authentication, restarting the transaction will
-          // cause the connection to be closed.
-          // Also skip the restart when the request body is a non-replayable
-          // streaming upload: the retry is only permitted when the body's
-          // source is non-null, so a 421 must be surfaced as-is. See
-          // https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch
-          // step 17.
-          if (!mRestartCount && !(mCaps & NS_HTTP_STICKY_CONNECTION) &&
-              !mRequestBodyIsStreaming) {
+          if (rust_net_retry_misdirected(mRestartCount,
+                                         mCaps & NS_HTTP_STICKY_CONNECTION,
+                                         mRequestBodyIsStreaming)) {
             mCaps &= ~NS_HTTP_ALLOW_KEEPALIVE;
             mForceRestart = true;  // force restart has built in loop protection
             return NS_ERROR_NET_RESET;
           }
           break;
-        case 425:
+        case 425: {
           LOG(("Too Early."));
-          if ((mEarlyDataDisposition == EARLY_425) && !mDoNotTryEarlyData) {
+          const auto action = rust_net_retry_too_early(
+              mEarlyDataDisposition == EARLY_425, mDoNotTryEarlyData,
+              mConnection->Version() >= HttpVersion::v2_0);
+          if (action != HttpEarlyDataAction::Continue) {
             mDoNotTryEarlyData = true;
-            mForceRestart = true;  // force restart has built in loop protection
-            if (mConnection->Version() >= HttpVersion::v2_0) {
+            mForceRestart = true;
+            if (action == HttpEarlyDataAction::RetryWithoutEarlyDataAndReuse) {
               mReuseOnRestart = true;
             }
             return NS_ERROR_NET_RESET;
           }
           break;
+        }
       }
     }
 
