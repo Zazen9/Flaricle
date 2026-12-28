@@ -81,6 +81,36 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, SerializeURLParamBytes)
+{
+  nsAutoCString bytes, expected("prefix:");
+  for (unsigned byte = 0; byte <= 255; ++byte) {
+    bytes.Append(static_cast<char>(byte));
+    if (byte == ' ') {
+      expected.Append('+');
+    } else if (('A' <= byte && byte <= 'Z') || ('a' <= byte && byte <= 'z') ||
+               ('0' <= byte && byte <= '9') || byte == '*' || byte == '-' ||
+               byte == '.' || byte == '_') {
+      expected.Append(static_cast<char>(byte));
+    } else {
+      expected.AppendPrintf("%%%02X", byte);
+    }
+  }
+
+  nsAutoCString result("prefix:");
+  URLParams::SerializeString(""_ns, result);
+  EXPECT_EQ(result, "prefix:"_ns);
+  URLParams::SerializeString(bytes, result);
+  EXPECT_EQ(result, expected);
+}
+
+TEST(TestStandardURL, SerializeURLParamInPlace)
+{
+  nsAutoCString value("a+b");
+  URLParams::SerializeString(value, value);
+  EXPECT_EQ(value, "a+ba%2Bb"_ns);
+}
+
 TEST(TestStandardURL, DecodeURLParam)
 {
   nsAutoCString result("p+%20:");

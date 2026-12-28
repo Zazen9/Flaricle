@@ -1116,24 +1116,12 @@ void URLParams::ParseInput(const nsACString& aInput) {
 }
 
 void URLParams::SerializeString(const nsACString& aInput, nsACString& aValue) {
-  const unsigned char* p = (const unsigned char*)aInput.BeginReading();
-  const unsigned char* end = p + aInput.Length();
-
-  while (p != end) {
-    // ' ' to '+'
-    if (*p == 0x20) {
-      aValue.Append(0x2B);
-      // Percent Encode algorithm
-    } else if (*p == 0x2A || *p == 0x2D || *p == 0x2E ||
-               (*p >= 0x30 && *p <= 0x39) || (*p >= 0x41 && *p <= 0x5A) ||
-               *p == 0x5F || (*p >= 0x61 && *p <= 0x7A)) {
-      aValue.Append(*p);
-    } else {
-      aValue.AppendPrintf("%%%.2X", *p);
-    }
-
-    ++p;
+  if (&aInput == &aValue) {
+    const nsCString source(aInput);
+    net::rust_net_serialize_url_param(&source, &aValue);
+    return;
   }
+  net::rust_net_serialize_url_param(&aInput, &aValue);
 }
 
 void URLParams::Serialize(nsACString& aValue, bool aEncode) const {

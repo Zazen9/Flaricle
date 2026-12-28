@@ -364,6 +364,13 @@ pub extern "C" fn rust_net_normalize_windows_file_url(
 }
 
 #[no_mangle]
+pub extern "C" fn rust_net_serialize_url_param(input: &nsACString, output: &mut nsACString) {
+    for chunk in form_urlencoded::byte_serialize(input) {
+        output.append(chunk);
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn rust_net_decode_url_param(output: &mut nsACString, start: u32) {
     let start = start as usize;
     if let Some(offset) = output[start..]

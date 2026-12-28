@@ -6,6 +6,7 @@ authors = ["Jeff Hemphill <jthemphill@mozilla.com>"]
 license = "MPL-2.0"
 
 [dependencies]
+form_urlencoded = "1.2"
 nserror = { path = "../../../xpcom/rust/nserror" }
 nsstring = { path = "../../../xpcom/rust/nsstring" }
 thin-vec = { version = "0.2.1", features = ["gecko-ffi"] }
