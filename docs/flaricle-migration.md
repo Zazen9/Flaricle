@@ -78,6 +78,8 @@ The existing Linux ARM64 microbenchmarks measured medians of 45 ms for parsing, 
 
 Shared URL path normalization now maps `net_CoalesceDirs` to `netwerk/base/rust-helper/src/url_path.rs`. The Rust code handles literal and percent-encoded dot segments in the existing byte buffer, preserves repeated slashes and leaves query and fragment data intact. It returns the compacted length and component boundaries so the standard URL caller can update its offsets directly. The existing fast path skips normalization for ordinary paths. At foundation validation, run `TestStandardURL.CoalescePath` and the upstream URL parsing and relative-resolution suites. Compare ordinary paths, repeated parent segments and long query suffixes separately. Timing and compatibility results for this change are pending.
 
+The HTTP response head, document and media-element callers share the default status text lookup in `netwerk/base/rust-helper/src/http_status.rs`. Gecko retains its literal-string output and unknown-code fallback. The queued native test `TestStandardURL.DefaultHttpReasonPhrase` covers replacement of previous output and legacy phrase spellings.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

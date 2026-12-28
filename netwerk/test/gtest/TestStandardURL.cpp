@@ -962,6 +962,19 @@ TEST(TestStandardURL, IPv4NumberBounds)
   }
 }
 
+TEST(TestStandardURL, DefaultHttpReasonPhrase)
+{
+  nsCString text;
+  EXPECT_TRUE(net_GetDefaultStatusTextForCode(200, text));
+  EXPECT_EQ(text, "OK"_ns);
+  EXPECT_TRUE(net_GetDefaultStatusTextForCode(507, text));
+  EXPECT_EQ(text, "Insufficient Storage "_ns);
+  EXPECT_FALSE(net_GetDefaultStatusTextForCode(599, text));
+  EXPECT_EQ(text, "No Reason Phrase"_ns);
+  EXPECT_TRUE(net_GetDefaultStatusTextForCode(203, text));
+  EXPECT_EQ(text, "Non Authoritative"_ns);
+}
+
 TEST(TestStandardURL, CoalescePath)
 {
   auto testCoalescing = [](const char* input, const char* expected,
