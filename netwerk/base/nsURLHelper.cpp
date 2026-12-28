@@ -4,7 +4,7 @@
 
 #include "nsURLHelper.h"
 
-#include <algorithm>
+#include <utility>
 
 #include "mozilla/AppShutdown.h"
 #include "mozilla/CompactPair.h"
@@ -949,83 +949,44 @@ bool net_GetDefaultStatusTextForCode(uint16_t aCode, nsACString& aOutText) {
   return true;
 }
 
-static auto MakeNameMatcher(const nsACString& aName) {
-  return [&aName](const auto& param) { return param.mKey.Equals(aName); };
-}
-
 namespace mozilla {
 
 bool URLParams::Has(const nsACString& aName) {
-  return std::any_of(mParams.cbegin(), mParams.cend(), MakeNameMatcher(aName));
+  return net::rust_net_has_param(&mParams, &aName, nullptr);
 }
 
 bool URLParams::Has(const nsACString& aName, const nsACString& aValue) {
-  return std::any_of(
-      mParams.cbegin(), mParams.cend(), [&aName, &aValue](const auto& param) {
-        return param.mKey.Equals(aName) && param.mValue.Equals(aValue);
-      });
+  return net::rust_net_has_param(&mParams, &aName, &aValue);
 }
 
 void URLParams::Get(const nsACString& aName, nsACString& aRetval) {
-  aRetval.SetIsVoid(true);
-
-  const auto end = mParams.cend();
-  const auto it = std::find_if(mParams.cbegin(), end, MakeNameMatcher(aName));
-  if (it != end) {
-    aRetval.Assign(it->mValue);
-  }
+  const nsCString name(aName);
+  net::rust_net_get_param(&mParams, &name, &aRetval);
 }
 
 void URLParams::GetAll(const nsACString& aName, nsTArray<nsCString>& aRetval) {
-  aRetval.Clear();
-
-  for (uint32_t i = 0, len = mParams.Length(); i < len; ++i) {
-    if (mParams[i].mKey.Equals(aName)) {
-      aRetval.AppendElement(mParams[i].mValue);
-    }
-  }
+  const nsCString name(aName);
+  net::rust_net_get_all_params(&mParams, &name, &aRetval);
 }
 
 void URLParams::Append(const nsACString& aName, const nsACString& aValue) {
-  Param* param = mParams.AppendElement();
-  param->mKey = aName;
-  param->mValue = aValue;
+  const nsCString name(aName), value(aValue);
+  net::rust_net_append_param(&mParams, &name, &value);
 }
 
 void URLParams::Set(const nsACString& aName, const nsACString& aValue) {
-  Param* param = nullptr;
-  for (uint32_t i = 0, len = mParams.Length(); i < len;) {
-    if (!mParams[i].mKey.Equals(aName)) {
-      ++i;
-      continue;
-    }
-    if (!param) {
-      param = &mParams[i];
-      ++i;
-      continue;
-    }
-    // Remove duplicates.
-    mParams.RemoveElementAt(i);
-    --len;
-  }
-
-  if (!param) {
-    param = mParams.AppendElement();
-    param->mKey = aName;
-  }
-
-  param->mValue = aValue;
+  const nsCString name(aName), value(aValue);
+  net::rust_net_set_param(&mParams, &name, &value);
 }
 
 void URLParams::Delete(const nsACString& aName) {
-  mParams.RemoveElementsBy(
-      [&aName](const auto& param) { return param.mKey.Equals(aName); });
+  const nsCString name(aName);
+  net::rust_net_delete_param(&mParams, &name, nullptr);
 }
 
 void URLParams::Delete(const nsACString& aName, const nsACString& aValue) {
-  mParams.RemoveElementsBy([&aName, &aValue](const auto& param) {
-    return param.mKey.Equals(aName) && param.mValue.Equals(aValue);
-  });
+  const nsCString name(aName), value(aValue);
+  net::rust_net_delete_param(&mParams, &name, &value);
 }
 
 /* static */
@@ -1059,13 +1020,8 @@ bool URLParams::Extract(const nsACString& aInput, const nsACString& aName,
 }
 
 void URLParams::ParseInput(const nsACString& aInput) {
-  // Remove all the existing data before parsing a new input.
-  DeleteAll();
-
-  URLParams::Parse(aInput, true, [this](nsCString&& name, nsCString&& value) {
-    mParams.AppendElement(Param{std::move(name), std::move(value)});
-    return true;
-  });
+  const nsCString input(aInput);
+  net::rust_net_parse_params(&mParams, &input);
 }
 
 void URLParams::SerializeString(const nsACString& aInput, nsACString& aValue) {
@@ -1078,34 +1034,9 @@ void URLParams::SerializeString(const nsACString& aInput, nsACString& aValue) {
 }
 
 void URLParams::Serialize(nsACString& aValue, bool aEncode) const {
-  aValue.Truncate();
-  bool first = true;
-
-  for (uint32_t i = 0, len = mParams.Length(); i < len; ++i) {
-    if (first) {
-      first = false;
-    } else {
-      aValue.Append('&');
-    }
-
-    // XXX Actually, it's not necessary to build a new string object. Generally,
-    // such cases could just convert each codepoint one-by-one.
-    if (aEncode) {
-      SerializeString(mParams[i].mKey, aValue);
-      aValue.Append('=');
-      SerializeString(mParams[i].mValue, aValue);
-    } else {
-      aValue.Append(mParams[i].mKey);
-      aValue.Append('=');
-      aValue.Append(mParams[i].mValue);
-    }
-  }
+  net::rust_net_serialize_params(&mParams, aEncode, &aValue);
 }
 
-void URLParams::Sort() {
-  mParams.StableSort([](const Param& lhs, const Param& rhs) {
-    return net::rust_net_compare_url_param_keys(&lhs.mKey, &rhs.mKey);
-  });
-}
+void URLParams::Sort() { net::rust_net_sort_params(&mParams); }
 
 }  // namespace mozilla

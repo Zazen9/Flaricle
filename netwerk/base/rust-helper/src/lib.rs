@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+mod query_params;
+
 use std::{
     fs::File,
     io::{self, BufRead},
@@ -358,103 +360,6 @@ pub extern "C" fn rust_net_normalize_windows_file_url(
             b'\\' => *byte = b'/',
             b'#' => break,
             _ => {}
-        }
-    }
-    true
-}
-
-#[no_mangle]
-pub extern "C" fn rust_net_compare_url_param_keys(lhs: &nsACString, rhs: &nsACString) -> i32 {
-    for (i, (left, right)) in lhs.iter().zip(rhs.iter()).enumerate() {
-        if !left.is_ascii() && !right.is_ascii() {
-            // Ordering a supplementary character requires its UTF-16 surrogate pair.
-            let left = String::from_utf8_lossy(&lhs[i..]);
-            let right = String::from_utf8_lossy(&rhs[i..]);
-            return left.encode_utf16().cmp(right.encode_utf16()) as i32;
-        }
-        if left != right {
-            return left.cmp(right) as i32;
-        }
-    }
-    lhs.len().cmp(&rhs.len()) as i32
-}
-
-#[no_mangle]
-pub extern "C" fn rust_net_serialize_url_param(input: &nsACString, output: &mut nsACString) {
-    for chunk in form_urlencoded::byte_serialize(input) {
-        output.append(chunk);
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn rust_net_decode_url_param(output: &mut nsACString, start: u32) {
-    let start = start as usize;
-    if let Some(offset) = output[start..]
-        .iter()
-        .position(|b| matches!(b, b'+' | b'%'))
-    {
-        let bytes = output.to_mut();
-        let mut read = start + offset;
-        let mut write = read;
-        while read < bytes.len() {
-            let byte = match &bytes[read..] {
-                [b'+', ..] => b' ',
-                [b'%', hi, lo, ..] if hi.is_ascii_hexdigit() && lo.is_ascii_hexdigit() => {
-                    let digit = |b: u8| char::from(b).to_digit(16).unwrap() as u8;
-                    let decoded = digit(*hi) << 4 | digit(*lo);
-                    read += 2;
-                    decoded
-                }
-                tail => tail[0],
-            };
-            bytes[write] = byte;
-            read += 1;
-            write += 1;
-        }
-        // Decoding only contracts the initialized byte range.
-        unsafe { output.set_length(write as u32) };
-    }
-    if let std::borrow::Cow::Owned(repaired) = String::from_utf8_lossy(output) {
-        output.assign(&repaired);
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn rust_net_next_url_param(
-    query: &nsACString,
-    offset: &mut u32,
-    decode: bool,
-    name: &mut nsACString,
-    value: &mut nsACString,
-    has_equals: &mut bool,
-) -> bool {
-    let remaining = &query[*offset as usize..];
-    let Some(start) = remaining.iter().position(|&b| b != b'&') else {
-        *offset = query.len() as u32;
-        return false;
-    };
-    let tail = &remaining[start..];
-    let field = match tail.iter().position(|&b| b == b'&') {
-        Some(end) => {
-            *offset += (start + end + 1) as u32;
-            &tail[..end]
-        }
-        None => {
-            *offset = query.len() as u32;
-            tail
-        }
-    };
-
-    let mut parts = field.splitn(2, |&b| b == b'=');
-    let key = parts.next().unwrap();
-    let val = parts.next();
-    *has_equals = val.is_some();
-    for (bytes, dest) in [(key, name), (val.unwrap_or_default(), value)] {
-        if decode {
-            dest.assign(bytes);
-            rust_net_decode_url_param(dest, 0);
-        } else {
-            dest.assign(String::from_utf8_lossy(bytes).as_ref());
         }
     }
     true

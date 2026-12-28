@@ -108,6 +108,70 @@ TEST(TestStandardURL, ParseURLParamFields)
   }));
 }
 
+TEST(TestStandardURL, QueryCollectionMutationAndReuse)
+{
+  URLParams params;
+  params.ParseInput("k=old&other=x&k=two&k=two&empty=&plus=%2B"_ns);
+  EXPECT_TRUE(params.Has("empty"_ns, ""_ns));
+  EXPECT_FALSE(params.Has("missing"_ns));
+  nsCString result("missing");
+  params.Get(result, result);
+  EXPECT_TRUE(result.IsVoid());
+  params.Get("empty"_ns, result);
+  EXPECT_TRUE(result.IsEmpty());
+  EXPECT_FALSE(result.IsVoid());
+
+  nsTArray<nsCString> values;
+  params.GetAll("k"_ns, values);
+  ASSERT_EQ(values.Length(), 3u);
+  EXPECT_EQ(values[0], "old"_ns);
+  EXPECT_EQ(values[2], "two"_ns);
+  params.Delete("k"_ns, "two"_ns);
+  EXPECT_FALSE(params.Has("k"_ns, "two"_ns));
+  params.Append("k"_ns, "duplicate"_ns);
+  params.Set(params.GetKeyAtIndex(0), params.GetValueAtIndex(1));
+  params.Set("tail"_ns, "a b"_ns);
+  params.Serialize(result, true);
+  EXPECT_EQ(result, "k=x&other=x&empty=&plus=%2B&tail=a+b"_ns);
+  params.Delete(params.GetKeyAtIndex(1));
+  params.Serialize(result, false);
+  EXPECT_EQ(result, "k=x&empty=&plus=+&tail=a b"_ns);
+
+  params.GetAll("other"_ns, values);
+  EXPECT_TRUE(values.IsEmpty());
+  params.Append("nested"_ns, "a=b"_ns);
+  params.ParseInput(params.GetValueAtIndex(params.Length() - 1));
+  ASSERT_EQ(params.Length(), 1u);
+  EXPECT_TRUE(params.Has("a"_ns, "b"_ns));
+  params.ParseInput("&&"_ns);
+  EXPECT_EQ(params.Length(), 0u);
+  params.Serialize(result, false);
+  EXPECT_TRUE(result.IsEmpty());
+}
+
+TEST(TestStandardURL, SerializeLongQueryFields)
+{
+  for (uint32_t length : {510u, 511u, 512u, 513u, 1025u}) {
+    nsCString field;
+    for (uint32_t i = 0; i < length; ++i) {
+      field.Append('x');
+    }
+    URLParams params;
+    params.Append("k"_ns, field);
+    params.Append(field, "& "_ns);
+    for (bool encode : {false, true}) {
+      nsCString expected("k=");
+      expected.Append(field);
+      expected.Append('&');
+      expected.Append(field);
+      expected.Append(encode ? "=%26+" : "=& ");
+      nsCString serialized;
+      params.Serialize(serialized, encode);
+      EXPECT_EQ(serialized, expected);
+    }
+  }
+}
+
 TEST(TestStandardURL, SortURLParamKeys)
 {
   URLParams params;

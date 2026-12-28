@@ -8,6 +8,7 @@
 #include <mozilla/CompactPair.h>
 #include <mozilla/Maybe.h>
 
+#include "mozilla/net/rust_helper.h"
 #include "nsASCIIMask.h"
 #include "nsString.h"
 #include "nsTArray.h"
@@ -337,12 +338,12 @@ class URLParams final {
   static void DecodeString(const nsACString& aInput, nsACString& aOutput);
   const nsACString& GetKeyAtIndex(uint32_t aIndex) const {
     MOZ_ASSERT(aIndex < mParams.Length());
-    return mParams[aIndex].mKey;
+    return mParams[aIndex].key;
   }
 
   const nsACString& GetValueAtIndex(uint32_t aIndex) const {
     MOZ_ASSERT(aIndex < mParams.Length());
-    return mParams[aIndex].mValue;
+    return mParams[aIndex].value;
   }
 
   /**
@@ -356,12 +357,7 @@ class URLParams final {
                                 bool aShouldDecode, nsACString& aName,
                                 nsACString& aValue, bool& aHasEquals);
 
-  struct Param {
-    nsCString mKey;
-    nsCString mValue;
-  };
-
-  nsTArray<Param> mParams;
+  nsTArray<net::UrlQueryPair> mParams;
 };
 }  // namespace mozilla
 
