@@ -5,9 +5,11 @@
 #include "mozilla/Encoding.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/ipc/URIUtils.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsCOMPtr.h"
 #include "nsComponentManagerUtils.h"
 #include "nsEscape.h"
+#include "nsIFile.h"
 #include "nsIStandardURL.h"
 #include "nsIURIMutator.h"
 #include "nsIURL.h"
@@ -78,6 +80,35 @@ TEST(TestStandardURL, Simple)
   ASSERT_EQ(url->GetRef(out), NS_OK);
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
+
+TEST(TestStandardURL, NormalizeWindowsFileURL)
+{
+  nsAutoCString result("prefix:");
+  auto normalize = [&](const nsACString& url) {
+    return net::rust_net_normalize_windows_file_url(&url, &result);
+  };
+  EXPECT_FALSE(normalize(""_ns));
+  EXPECT_FALSE(normalize("file:///C:/a"_ns));
+  EXPECT_FALSE(normalize("a#b\\c"_ns));
+  EXPECT_EQ(result, "prefix:"_ns);
+  EXPECT_TRUE(normalize("file:///C:\\\\a%5C?b\\\0\xff#c\\d"_ns));
+  EXPECT_EQ(result, "prefix:file:///C://a%5C?b/\0\xff#c\\d"_ns);
+  EXPECT_TRUE(normalize("\\"_ns));
+  EXPECT_EQ(result, "prefix:file:///C://a%5C?b/\0\xff#c\\d/"_ns);
+}
+
+#ifdef XP_WIN
+TEST(TestStandardURL, FileFromWindowsURL)
+{
+  nsCOMPtr<nsIFile> file;
+  ASSERT_EQ(net_GetFileFromURLSpec("file:///C:\\dir\\name.txt#ref\\x"_ns,
+                                   getter_AddRefs(file)),
+            NS_OK);
+  nsAutoString path;
+  ASSERT_EQ(file->GetPath(path), NS_OK);
+  EXPECT_EQ(path, u"C:\\dir\\name.txt"_ns);
+}
+#endif
 
 TEST(TestStandardURL, FilterAndEscapeURI)
 {

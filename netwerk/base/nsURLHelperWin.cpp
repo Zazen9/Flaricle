@@ -7,6 +7,7 @@
 
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/Utf8.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsComponentManagerUtils.h"
 #include "nsEscape.h"
 #include "nsIFile.h"
@@ -58,7 +59,7 @@ nsresult net_GetFileFromURLSpec(const nsACString& aURL, nsIFile** result) {
   const nsACString* specPtr;
 
   nsAutoCString buf;
-  if (net_NormalizeFileURL(aURL, buf))
+  if (net::rust_net_normalize_windows_file_url(&aURL, &buf))
     specPtr = &buf;
   else
     specPtr = &aURL;

@@ -338,6 +338,31 @@ fn is_url_tab_or_newline(byte: u8) -> bool {
     matches!(byte, b'\r' | b'\n' | b'\t')
 }
 
+/// Append the normalized URL only if a backslash precedes the fragment.
+#[no_mangle]
+pub extern "C" fn rust_net_normalize_windows_file_url(
+    url: &nsACString,
+    result: &mut nsACString,
+) -> bool {
+    let Some(first) = url.iter().position(|&byte| matches!(byte, b'\\' | b'#')) else {
+        return false;
+    };
+    if url[first] == b'#' {
+        return false;
+    }
+
+    let offset = result.len() + first;
+    result.append(url);
+    for byte in &mut result.to_mut()[offset..] {
+        match *byte {
+            b'\\' => *byte = b'/',
+            b'#' => break,
+            _ => {}
+        }
+    }
+    true
+}
+
 fn trimmed_uri_range(input: &[u8]) -> std::ops::Range<usize> {
     let start = input.iter().position(|&b| b > b' ').unwrap_or(input.len());
     let end = input[start..]
