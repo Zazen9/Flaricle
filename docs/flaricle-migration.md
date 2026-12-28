@@ -80,7 +80,7 @@ New Tab’s story and banner visibility check now lives in `observe-visible-card
 | Startup and session restore | Local headless Talos restore baseline recorded below. | Use the startup trace to identify main-thread work before choosing a port, then run paired comparisons with upstream. |
 | Privileged UI scripts | New Tab bundles its theme-picker visibility, notification matching, notification icon, anchor URL and screenshot helpers from TypeScript. | Profile screenshot-heavy New Tab loads. Standalone privileged module emission still needs its own packaging pilot. |
 | Site storage and sign-in | Policy documented and an embedded-provider partition baseline exists. | Extend tests to login completion and restart before integrating a short-lived grant. Check extension cookie access in the same scenarios. |
-| Media and memory | Local VP9 first-frame and seek baseline recorded below. | Compare playback with upstream on the same host and measure retained memory before choosing a queue, buffer or cache to change. |
+| Media and memory | Local VP9 playback and tab-memory baselines recorded below. | Compare playback and retained memory with upstream on the same host before choosing a queue, buffer or cache to change. |
 
 ## Module boundaries
 
@@ -176,6 +176,20 @@ Generate the fixture and run the harness with a Python environment containing th
 ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 6 -an -c:v libvpx-vp9 -b:v 4M -deadline realtime -cpu-used 8 -g 60 -threads 4 -row-mt 1 clip.webm
 python testing/performance/flaricle_video_playback.py /path/to/firefox clip.webm
 ```
+
+### Memory after closing tabs
+
+On Linux ARM64, the optimized headless fork at `60fe80702cf6` used a median 502.5 MiB of process-tree proportional set size (PSS) with one blank tab, 567.0 MiB with ten additional local article tabs, and 495.4 MiB ten seconds after closing those ten tabs. PSS apportions shared resident pages across the processes mapping them. Each trial starts a new browser and profile. Startup and background work can continue between samples.
+
+| Trial | Initial (MiB) | Loaded (MiB) | After close (MiB) |
+| --- | ---: | ---: | ---: |
+| 1 | 503.3 | 566.1 | 494.2 |
+| 2 | 502.5 | 564.2 | 492.5 |
+| 3 | 501.3 | 568.0 | 495.6 |
+| 4 | 501.1 | 567.0 | 495.4 |
+| 5 | 503.5 | 568.6 | 496.4 |
+
+Run `python testing/performance/flaricle_tab_memory.py /path/to/firefox` on Linux with the in-tree Marionette driver and psutil. Each tab loads a distinct file URL for the same 1,000-section document. Initial and loaded samples each follow a five-second settling interval. The JSON output includes the number of browser processes in each sample. Repeat with separate HTTPS sites and extensions to measure the cost of site isolation. A matched upstream run is needed to estimate the fork's effect on RAM use.
 
 ## Order of delivery
 
