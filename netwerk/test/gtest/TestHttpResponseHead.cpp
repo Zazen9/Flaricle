@@ -56,6 +56,26 @@ TEST(TestHttpResponseHead, CachedMetadataBoundaries)
   EXPECT_EQ(NS_OK, head.ParseCachedHead("HTTP/1.1 200 OK\r\n\0unused"_ns));
 }
 
+TEST(TestHttpResponseHead, FirstOriginalContentTypeOption)
+{
+  nsHttpResponseHead head;
+  nsCString value("previous");
+  EXPECT_FALSE(head.GetContentTypeOptionsHeader(value));
+  EXPECT_TRUE(value.IsEmpty());
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("X-Content-Type-Options:"_ns));
+  EXPECT_FALSE(head.GetContentTypeOptionsHeader(value));
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("X-Content-Type-Options: nosniff"_ns));
+  EXPECT_TRUE(head.GetContentTypeOptionsHeader(value));
+  EXPECT_TRUE(value.IsEmpty());
+
+  nsHttpResponseHead other;
+  ASSERT_EQ(NS_OK, other.ParseHeaderLine(
+                       "X-Content-Type-Options: NoSnIfF \t, ignored"_ns));
+  ASSERT_EQ(NS_OK, other.ParseHeaderLine("X-Content-Type-Options: later"_ns));
+  EXPECT_TRUE(other.GetContentTypeOptionsHeader(value));
+  EXPECT_EQ(value, "NoSnIfF"_ns);
+}
+
 TEST(TestHttpResponseHead, RequestMethodTransitions)
 {
   nsHttpRequestHead request;

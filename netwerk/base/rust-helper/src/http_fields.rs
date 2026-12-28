@@ -191,6 +191,16 @@ fn space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r')
 }
 
+#[no_mangle]
+pub extern "C" fn rust_net_first_content_type_option(value: &nsACString, output: &mut nsACString) {
+    let first = value.split(|&b| b == b',').next().unwrap_or_default();
+    let whitespace = |b: &u8| matches!(*b, b' ' | b'\t' | b'\r' | b'\n');
+    let start = first.iter().take_while(|b| whitespace(b)).count();
+    let first = &first[start..];
+    let trailing = first.iter().rev().take_while(|b| whitespace(b)).count();
+    output.assign(&first[..first.len() - trailing]);
+}
+
 fn trim_field_space(field: &[u8]) -> &[u8] {
     let Some(start) = field.iter().position(|&b| !space(b)) else {
         return &[];

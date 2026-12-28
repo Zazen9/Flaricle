@@ -134,6 +134,8 @@ Rust now selects the action for duplicate HTTP fields in the network parser and 
 
 Rust assembles the merged value for repeated fields, preserving separate cookie and authentication lines and meaningful empty X-Frame-Options values. The native `HttpFields.MergedHeaderValues` test exercises parsed response headers and checks all four original lines alongside the merged result.
 
+X-Content-Type-Options extraction reads the first original field directly and uses Rust to select and trim its first comma-delimited value. A second original line matters only when the first is empty. The native `FirstOriginalContentTypeOption` test covers presence, casing and repeated lines.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

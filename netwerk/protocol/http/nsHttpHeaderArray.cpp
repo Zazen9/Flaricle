@@ -315,6 +315,26 @@ nsresult nsHttpHeaderArray::GetOriginalHeader(const nsHttpAtom& aHeader,
   return NS_OK;
 }
 
+bool nsHttpHeaderArray::GetContentTypeOptionsHeader(nsACString& aOutput) const {
+  aOutput.Truncate();
+  bool sawEmpty = false;
+  for (const auto& entry : mHeaders) {
+    if (entry.header != nsHttp::X_Content_Type_Options ||
+        (entry.variety != eVarietyResponseNetOriginal &&
+         entry.variety != eVarietyResponseNetOriginalAndResponse)) {
+      continue;
+    }
+    // Two original lines imply a comma, even when both values are empty.
+    if (sawEmpty) return true;
+    if (!entry.value.IsEmpty()) {
+      rust_net_first_content_type_option(&entry.value, &aOutput);
+      return true;
+    }
+    sawEmpty = true;
+  }
+  return false;
+}
+
 bool nsHttpHeaderArray::HasHeader(const nsHttpAtom& header) const {
   const nsEntry* entry = nullptr;
   LookupEntry(header, &entry);

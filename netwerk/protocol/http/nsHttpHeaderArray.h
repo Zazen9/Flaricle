@@ -82,6 +82,7 @@ class nsHttpHeaderArray {
                                    nsACString& result) const;
   [[nodiscard]] nsresult GetOriginalHeader(const nsHttpAtom& aHeader,
                                            nsIHttpHeaderVisitor* aVisitor);
+  bool GetContentTypeOptionsHeader(nsACString& aOutput) const;
   void ClearHeader(const nsHttpAtom& h);
 
   // Find the location of the given header value, or null if none exists.
