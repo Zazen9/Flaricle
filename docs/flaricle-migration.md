@@ -144,6 +144,8 @@ Cache Age conversion shares the Rust decimal-prefix scanner with HTTP length par
 
 Request origins and HTTP/2 push keys use a shared Rust byte writer. Gecko retains authority canonicalization, the raw-origin fallback and origin attribute serialization. The native `RequestOriginAndPushKey` test covers IPv6, explicit and omitted ports, default-port normalization, container identity and the full serial range.
 
+Outgoing HTTP/1 requests now serialize the start line, selected headers and optional terminating blank line in one Rust bulk write. Gecko holds the request lock from the body-framing decision through serialization. The native `TransactionRequestFraming` test covers CONNECT pruning, zero-length PUT, chunked framing and body-supplied headers.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

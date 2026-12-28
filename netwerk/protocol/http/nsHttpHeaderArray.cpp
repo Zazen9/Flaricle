@@ -406,17 +406,18 @@ nsresult nsHttpHeaderArray::ParseHeaderLine(const nsACString& line,
 }
 
 void nsHttpHeaderArray::Flatten(nsACString& buf, bool pruneProxyHeaders,
-                                bool pruneTransients) const {
-  FlattenInternal(buf, pruneProxyHeaders, pruneTransients, false);
+                                bool pruneTransients,
+                                const HttpWireRequest* request) const {
+  FlattenInternal(buf, pruneProxyHeaders, pruneTransients, false, request);
 }
 
 void nsHttpHeaderArray::FlattenOriginalHeader(nsACString& buf) {
-  FlattenInternal(buf, false, false, true);
+  FlattenInternal(buf, false, false, true, nullptr);
 }
 
 void nsHttpHeaderArray::FlattenInternal(nsACString& buf, bool pruneProxyHeaders,
-                                        bool pruneTransients,
-                                        bool original) const {
+                                        bool pruneTransients, bool original,
+                                        const HttpWireRequest* request) const {
   AutoTArray<HttpWireField, 32> fields;
   for (const auto& entry : mHeaders) {
     if (entry.variety ==
@@ -429,9 +430,9 @@ void nsHttpHeaderArray::FlattenInternal(nsACString& buf, bool pruneProxyHeaders,
     fields.AppendElement(
         HttpWireField{&entry.header.val(), &name, &entry.value});
   }
-  if (!fields.IsEmpty()) {
+  if (request || !fields.IsEmpty()) {
     rust_net_append_header_fields(&buf, fields.Elements(), fields.Length(),
-                                  pruneProxyHeaders, pruneTransients);
+                                  pruneProxyHeaders, pruneTransients, request);
   }
 }
 

@@ -23,6 +23,8 @@ struct ParamTraits;
 namespace mozilla {
 namespace net {
 
+struct HttpWireRequest;
+
 class nsHttpHeaderArray {
  public:
   const char* PeekHeader(const nsHttpAtom& header) const;
@@ -122,7 +124,8 @@ class nsHttpHeaderArray {
       const nsACString& line, nsHttpAtom* hdr = nullptr,
       nsACString* headerNameOriginal = nullptr, nsACString* value = nullptr);
 
-  void Flatten(nsACString&, bool pruneProxyHeaders, bool pruneTransients) const;
+  void Flatten(nsACString&, bool pruneProxyHeaders, bool pruneTransients,
+               const HttpWireRequest* request = nullptr) const;
   void FlattenOriginalHeader(nsACString&);
 
   uint32_t Count() const { return mHeaders.Length(); }
@@ -156,7 +159,8 @@ class nsHttpHeaderArray {
 
  private:
   void FlattenInternal(nsACString& buf, bool pruneProxyHeaders,
-                       bool pruneTransients, bool original) const;
+                       bool pruneTransients, bool original,
+                       const HttpWireRequest* request) const;
 
   // LookupEntry function will never return eVarietyResponseNetOriginal.
   // It will ignore original headers from the network.

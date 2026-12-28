@@ -339,9 +339,41 @@ bool nsHttpRequestHead::IsSafeMethod() const {
 
 void nsHttpRequestHead::Flatten(nsACString& buf, bool pruneProxyHeaders) const {
   RecursiveMutexAutoLock mon(mRecursiveMutex);
-  rust_net_append_request_line(&buf, &mMethod, &mRequestURI,
-                               static_cast<int32_t>(mVersion));
-  mHeaders.Flatten(buf, pruneProxyHeaders, false);
+  FlattenLocked(buf, pruneProxyHeaders, false);
+}
+
+void nsHttpRequestHead::FlattenLocked(nsACString& buf, bool pruneProxyHeaders,
+                                      bool terminate) const {
+  const HttpWireRequest request{&mMethod, &mRequestURI,
+                                static_cast<int32_t>(mVersion), terminate};
+  mHeaders.Flatten(buf, pruneProxyHeaders, false, &request);
+}
+
+nsCString nsHttpRequestHead::FlattenForTransaction(bool hasBody,
+                                                   bool bodyHasHeaders,
+                                                   bool usingConnect) {
+  RecursiveMutexAutoLock mon(mRecursiveMutex);
+  // Make sure that there is "Content-Length: 0" header in the requestHead
+  // in case of POST and PUT methods when there is no requestBody and
+  // requestHead doesn't contain "Transfer-Encoding" header.
+  //
+  // RFC1945 section 7.2.2:
+  //   HTTP/1.0 requests containing an entity body must include a valid
+  //   Content-Length header field.
+  //
+  // RFC2616 section 4.4:
+  //   For compatibility with HTTP/1.0 applications, HTTP/1.1 requests
+  //   containing a message-body MUST include a valid Content-Length header
+  //   field unless the server is known to be HTTP/1.1 compliant.
+  if (!hasBody &&
+      (mParsedMethod == kMethod_Post || mParsedMethod == kMethod_Put) &&
+      !mHeaders.HasHeader(nsHttp::Transfer_Encoding)) {
+    DebugOnly<nsresult> rv = SetHeader(nsHttp::Content_Length, "0"_ns);
+    MOZ_ASSERT(NS_SUCCEEDED(rv));
+  }
+  nsCString output;
+  FlattenLocked(output, usingConnect, !bodyHasHeaders || !hasBody);
+  return output;
 }
 
 }  // namespace net

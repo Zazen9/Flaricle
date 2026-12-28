@@ -11,6 +11,14 @@ pub struct HttpWireField<'a> {
     value: &'a nsACString,
 }
 
+#[repr(C)]
+pub struct HttpWireRequest<'a> {
+    method: &'a nsACString,
+    target: &'a nsACString,
+    version: i32,
+    terminate: bool,
+}
+
 fn include_field(name: &[u8], empty: bool, prune_proxy: bool, prune_transients: bool) -> bool {
     if prune_proxy && matches!(name, b"Proxy-Authorization" | b"Proxy-Connection") {
         return false;
@@ -32,7 +40,7 @@ fn include_field(name: &[u8], empty: bool, prune_proxy: bool, prune_transients: 
             )))
 }
 
-/// The caller provides an exclusive nonempty scratch array. Its strings must outlive the
+/// The caller provides an exclusive scratch array (or null for zero fields). Its strings must outlive the
 /// call and be separate from output.
 #[no_mangle]
 pub unsafe extern "C" fn rust_net_append_header_fields(
@@ -41,8 +49,13 @@ pub unsafe extern "C" fn rust_net_append_header_fields(
     count: usize,
     prune_proxy: bool,
     prune_transients: bool,
+    request: Option<&HttpWireRequest>,
 ) {
-    let fields = unsafe { std::slice::from_raw_parts_mut(fields, count) };
+    let fields = if count == 0 {
+        &mut [][..]
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(fields, count) }
+    };
     let fields = if prune_proxy || prune_transients {
         let mut kept = 0;
         for index in 0..fields.len() {
@@ -63,14 +76,23 @@ pub unsafe extern "C" fn rust_net_append_header_fields(
     } else {
         &fields[..]
     };
-    let prefix = output.len();
-    let length = fields
+    let start_line = request.into_iter().flat_map(|r| {
+        [
+            &r.method[..],
+            b" ",
+            &r.target[..],
+            crate::http_status::request_line_suffix(r.version).as_bytes(),
+        ]
+    });
+    let headers = fields
         .iter()
-        .try_fold(prefix, |size, field| {
-            size.checked_add(field.name.len())?
-                .checked_add(field.value.len())?
-                .checked_add(4)
-        })
+        .flat_map(|f| [&f.name[..], b": ", &f.value[..], b"\r\n"]);
+    let terminator = request.filter(|r| r.terminate).map(|_| b"\r\n".as_slice());
+    let parts = start_line.chain(headers).chain(terminator);
+    let prefix = output.len();
+    let length = parts
+        .clone()
+        .try_fold(prefix, |size, part| size.checked_add(part.len()))
         .expect("HTTP header block exceeds addressable size");
     if length == prefix {
         return;
@@ -80,11 +102,9 @@ pub unsafe extern "C" fn rust_net_append_header_fields(
         unsafe { output.bulk_write(length, prefix, false) }.expect("HTTP header allocation failed");
     let mut offset = prefix;
     let buffer = writer.as_mut_slice();
-    for field in fields {
-        for bytes in [&field.name[..], b": ", &field.value[..], b"\r\n"] {
-            buffer[offset..offset + bytes.len()].copy_from_slice(bytes);
-            offset += bytes.len();
-        }
+    for bytes in parts {
+        buffer[offset..offset + bytes.len()].copy_from_slice(bytes);
+        offset += bytes.len();
     }
     writer.finish(offset, false);
 }

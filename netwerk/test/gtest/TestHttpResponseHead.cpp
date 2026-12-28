@@ -101,6 +101,24 @@ TEST(HttpFields, RequestOriginAndPushKey)
   EXPECT_EQ(key, "https://example.com/[]/[http2.0]"_ns);
 }
 
+TEST(HttpFields, TransactionRequestFraming)
+{
+  nsHttpRequestHead request;
+  request.SetRequestURI("/x"_ns);
+  EXPECT_EQ(nsHttp::ConvertRequestHeadToString(request, false, false, false),
+            "GET /x HTTP/1.1\r\n\r\n"_ns);
+  request.SetMethod("PUT"_ns);
+  ASSERT_EQ(NS_OK, request.SetHeader(nsHttp::Proxy_Authorization, "secret"_ns));
+  EXPECT_EQ(nsHttp::ConvertRequestHeadToString(request, false, true, true),
+            "PUT /x HTTP/1.1\r\nContent-Length: 0\r\n\r\n"_ns);
+  ASSERT_EQ(NS_OK, request.ClearHeader(nsHttp::Content_Length));
+  ASSERT_EQ(NS_OK, request.SetHeader(nsHttp::Transfer_Encoding, "chunked"_ns));
+  EXPECT_EQ(nsHttp::ConvertRequestHeadToString(request, true, true, true),
+            "PUT /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n"_ns);
+  EXPECT_EQ(nsHttp::ConvertRequestHeadToString(request, false, false, true),
+            "PUT /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"_ns);
+}
+
 TEST(TestHttpResponseHead, RequestMethodTransitions)
 {
   nsHttpRequestHead request;
@@ -341,7 +359,7 @@ TEST(HttpFields, AppendWireFields)
                             {&cookie, &cookie, &value},
                             {&cookie, &cookie, &value}};
   nsCString block("prefix\r\n");
-  rust_net_append_header_fields(&block, fields, 3, false, false);
+  rust_net_append_header_fields(&block, fields, 3, false, false, nullptr);
   EXPECT_EQ(
       block,
       "prefix\r\nX-Mixed: \r\nSet-Cookie: raw\xFF\r\nSet-Cookie: raw\xFF\r\n"_ns);

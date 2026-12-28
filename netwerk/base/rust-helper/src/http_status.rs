@@ -156,25 +156,12 @@ pub enum ParsedHttpVersion {
     Http3 = 30,
 }
 
-fn request_line_suffix(version: i32) -> &'static str {
+pub(crate) fn request_line_suffix(version: i32) -> &'static str {
     match version {
         v if v == ParsedHttpVersion::Http09 as i32 => " HTTP/0.9\r\n",
         v if v == ParsedHttpVersion::Http11 as i32 => " HTTP/1.1\r\n",
         _ => " HTTP/1.0\r\n",
     }
-}
-
-#[no_mangle]
-pub extern "C" fn rust_net_append_request_line(
-    output: &mut nsACString,
-    method: &nsACString,
-    target: &nsACString,
-    version: i32,
-) {
-    output.append(method);
-    output.append(" ");
-    output.append(target);
-    output.append(request_line_suffix(version));
 }
 
 fn response_line_prefix(version: i32) -> Option<&'static str> {

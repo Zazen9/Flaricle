@@ -89,6 +89,8 @@ class nsHttpRequestHead {
   // header.
   bool HasHeader(const nsHttpAtom& h) const;
   void Flatten(nsACString&, bool pruneProxyHeaders = false) const;
+  nsCString FlattenForTransaction(bool hasBody, bool bodyHasHeaders,
+                                  bool usingConnect);
 
   // Don't allow duplicate values
   [[nodiscard]] nsresult SetHeaderOnce(const nsHttpAtom& h, const char* v,
@@ -124,6 +126,8 @@ class nsHttpRequestHead {
   void ParseHeaderSet(const char* buffer);
 
  private:
+  void FlattenLocked(nsACString& buf, bool pruneProxyHeaders,
+                     bool terminate) const MOZ_REQUIRES(mRecursiveMutex);
   // All members must be copy-constructable and assignable
   nsHttpHeaderArray mHeaders MOZ_GUARDED_BY(mRecursiveMutex);
   nsCString mMethod MOZ_GUARDED_BY(mRecursiveMutex){"GET"_ns};
