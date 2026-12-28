@@ -56,7 +56,7 @@ function lockIOWithMutex() {
 }
 
 /**
- * @typedef {"make_backups_dir"|"move_clean"|"migrate_legacy_clean"|"write_clean"|"write_recovery"|"stat"|"copy_upgrade_backup"|"list_backups"|"remove_old_backup"} SessionWriteStep
+ * @typedef {"make_backups_dir"|"move_clean"|"migrate_legacy_clean"|"write_clean"|"write_recovery"|"copy_upgrade_backup"|"list_backups"|"remove_old_backup"} SessionWriteStep
  *   A step of SessionWriter.write. Must match the values listed for the
  *   `step` extra of the session_restore.write_failure event in metrics.yaml.
  */
@@ -180,7 +180,6 @@ export const SessionWriter = new (class {
     /** @type {SessionWriteStep} */
     let step;
     let sessionWritten = false;
-    let telemetry = {};
 
     const encrypt =
       Services.prefs.getBoolPref(
@@ -250,9 +249,6 @@ export const SessionWriter = new (class {
         }
       }
 
-      let startWriteMs = Date.now();
-      let fileStat;
-
       if (options.isFinalWrite) {
         // We are shutting down. At this stage, we know that
         // $Paths.clean is either absent or corrupted. If it was
@@ -266,8 +262,6 @@ export const SessionWriter = new (class {
           encrypt,
         });
         sessionWritten = true;
-        step = "stat";
-        fileStat = await IOUtils.stat(this.#paths.clean);
       } else if (this.#state == STATE_RECOVERY) {
         // At this stage, either $Paths.recovery was written >= 15
         // seconds ago during this session or we have just started
@@ -283,8 +277,6 @@ export const SessionWriter = new (class {
           encrypt,
         });
         sessionWritten = true;
-        step = "stat";
-        fileStat = await IOUtils.stat(this.#paths.recovery);
       } else {
         // In other cases, either $Path.recovery is not necessary, or
         // it doesn't exist or it has been corrupted. Regardless,
@@ -296,15 +288,7 @@ export const SessionWriter = new (class {
           encrypt,
         });
         sessionWritten = true;
-        step = "stat";
-        fileStat = await IOUtils.stat(this.#paths.recovery);
       }
-
-      telemetry.writeFileMs = Date.now() - startWriteMs;
-      telemetry.fileSizeBytes = fileStat.size;
-      lazy.sessionStoreLogger.debug(
-        `SessionWriter.write wrote ${telemetry.fileSizeBytes} bytes in ${telemetry.writeFileMs}ms`
-      );
     } catch (ex) {
       // Don't throw immediately
       lazy.sessionStoreLogger.warn(
@@ -405,7 +389,6 @@ export const SessionWriter = new (class {
       result: {
         upgradeBackup: upgradeBackupComplete,
       },
-      telemetry,
     };
   }
 

@@ -168,10 +168,6 @@ export class SessionFile {
   // write failing the same way repeatedly is only reported once.
   static #lastWriteOutcome = null;
 
-  // What the last successful write since the session file was read contained,
-  // as { windows, tabs, closedWindows, sizeBytes }, or null if there was none.
-  static #lastWriteContents = null;
-
   // `true` once we have initialized SessionWriter.
   static #initialized = false;
 
@@ -389,7 +385,6 @@ export class SessionFile {
       };
     }
     SessionFile.#readOrigin = result.origin;
-    SessionFile.#lastWriteContents = null;
 
     return { ...result, noFilesFound, fileStates };
   }
@@ -438,9 +433,6 @@ export class SessionFile {
       return Promise.reject(new Error("SessionFile is closed"));
     }
 
-    let contents = SessionFile.countContents(aData);
-    let runState = SessionFile.#describeRunState();
-
     let isFinalWrite = false;
     if (lazy.RunState.isClosing) {
       // If shutdown has started, we will want to stop receiving
@@ -453,7 +445,6 @@ export class SessionFile {
       isFinalWrite && !lazy.SessionStore.willAutoRestore;
 
     SessionFile.#attempts++;
-    Glean.sessionRestore.writeAttempts.add(1);
     let options = { isFinalWrite, performShutdownCleanup };
     let write = SessionFile.#getWriter().then(writer =>
       writer.write(aData, options)
@@ -462,26 +453,8 @@ export class SessionFile {
     // Wait until the write is done.
     let promise = write.then(
       msg => {
-        // Record how long the write took.
-        if (msg.telemetry.writeFileMs) {
-          Glean.sessionRestore.writeFile.accumulateSingleSample(
-            msg.telemetry.writeFileMs
-          );
-        }
-        if (msg.telemetry.fileSizeBytes) {
-          Glean.sessionRestore.fileSizeBytes.accumulate(
-            msg.telemetry.fileSizeBytes
-          );
-        }
-
         SessionFile.#successes++;
         SessionFile.#recordWriteSuccess();
-        SessionFile.#recordWriteContents(
-          contents,
-          msg.telemetry.fileSizeBytes,
-          isFinalWrite,
-          runState
-        );
         if (msg.result.upgradeBackup) {
           // We have just completed a backup-on-upgrade, store the information
           // in preferences.
@@ -532,76 +505,7 @@ export class SessionFile {
     });
   }
 
-  /**
-   * Counts the open windows, their tabs and the closed windows in a session
-   * state, treating anything that isn't an array as empty so that a malformed
-   * state read from disk can be counted too.
-   *
-   * @param {object} state A session state, as written or as read from disk.
-   * @returns {{ windows: number, tabs: number, closedWindows: number }}
-   */
-  static countContents(state) {
-    let windows = Array.isArray(state?.windows) ? state.windows : [];
-    let tabs = 0;
-    for (let win of windows) {
-      tabs += Array.isArray(win?.tabs) ? win.tabs.length : 0;
-    }
-    return {
-      windows: windows.length,
-      tabs,
-      closedWindows: Array.isArray(state?._closedWindows)
-        ? state._closedWindows.length
-        : 0,
-    };
-  }
-
-  static #describeRunState() {
-    if (lazy.RunState.isClosing) {
-      return "closing";
-    }
-    if (lazy.RunState.isQuitting) {
-      return "quitting";
-    }
-    return lazy.RunState.isRunning ? "running" : "stopped";
-  }
-
-  /**
-   * Remembers what a successful write contained and records an
-   * empty_session_write event if it was empty and the previous write was not,
-   * there was no previous write since the session file was read, or this is
-   * the final write.
-   *
-   * @param {{ windows: number, tabs: number, closedWindows: number }} contents
-   * @param {number} sizeBytes
-   * @param {boolean} isFinalWrite
-   * @param {string} runState
-   */
-  static #recordWriteContents(contents, sizeBytes, isFinalWrite, runState) {
-    let previous = SessionFile.#lastWriteContents;
-    SessionFile.#lastWriteContents = { ...contents, sizeBytes };
-
-    if (contents.tabs || (previous && !previous.tabs && !isFinalWrite)) {
-      return;
-    }
-
-    let extra = {
-      windows: contents.windows,
-      closed_windows: contents.closedWindows,
-      size_bytes: sizeBytes,
-      is_final_write: isFinalWrite,
-      run_state: runState,
-    };
-    if (previous) {
-      extra.prev_windows = previous.windows;
-      extra.prev_tabs = previous.tabs;
-      extra.prev_size_bytes = previous.sizeBytes;
-    }
-    lazy.sessionStoreLogger.debug("Wrote a session with no tabs", extra);
-    Glean.sessionRestore.emptySessionWrite.record(extra);
-  }
-
   static #recordWriteSuccess() {
-    Glean.sessionRestore.writeOutcome.success.add(1);
     if (SessionFile.#consecutiveFailures) {
       lazy.sessionStoreLogger.warn(
         `Wrote session state file after ${SessionFile.#consecutiveFailures} consecutive failed writes`
@@ -613,8 +517,7 @@ export class SessionFile {
 
   /**
    * Counts a failed write and, unless it failed the same way as the previous
-   * write, logs and records the details. A failed final write is always
-   * recorded.
+   * write, logs the details. A failed final write is always logged.
    *
    * @param {*} err The rejection from SessionWriter.write, normally a
    *   SessionWriteError.
@@ -627,16 +530,11 @@ export class SessionFile {
     /** @type {SessionWriteStep|"unknown"} */
     let step = isWriteError ? err.step : "unknown";
     let error = isWriteError ? err.cause : err;
-    let sessionWritten = isWriteError && err.sessionWritten;
     // IOUtils appends the nsresult name to its error messages, which is more
     // specific than the DOMException name.
     let cause =
       /\((NS_ERROR_[A-Z0-9_]+)\)$/.exec(error?.message)?.[1] ??
       (error?.name || SessionFile.#describeErrorType(error));
-
-    Glean.sessionRestore.writeOutcome[
-      sessionWritten ? "session_written_backup_failed" : "failed"
-    ].add(1);
 
     let outcome = `${step}:${cause}`;
     if (outcome == SessionFile.#lastWriteOutcome && !isFinalWrite) {
@@ -650,18 +548,10 @@ export class SessionFile {
         `attempts: ${SessionFile.#attempts}, successes: ${SessionFile.#successes}, failures: ${SessionFile.#failures}`,
       error
     );
-
-    Glean.sessionRestore.writeFailure.record({
-      step,
-      cause,
-      session_written: sessionWritten,
-      is_final_write: isFinalWrite,
-    });
   }
 
   /**
-   * Describes an error value with no name, without recording arbitrary
-   * strings to telemetry.
+   * Classifies unnamed errors for grouping repeated failures.
    *
    * @param {*} error
    * @returns {string}
