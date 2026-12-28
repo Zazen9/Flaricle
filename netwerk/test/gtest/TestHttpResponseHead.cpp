@@ -288,6 +288,20 @@ TEST(HttpFields, TokenAndValueByteRanges)
   }
 }
 
+TEST(HttpFields, AltSvcCacheKey)
+{
+  nsCString key;
+  const nsCString https("https"), http("http"), host("example.com");
+  const nsCString empty, container("^userContextId=7");
+  rust_net_alt_svc_cache_key(&https, &host, -1, false, &empty, false, &key);
+  EXPECT_EQ(key, "https:example.com:443:.::."_ns);
+  rust_net_alt_svc_cache_key(&http, &host, -1, true, &container, true, &key);
+  EXPECT_EQ(key, "http:example.com:80:P:^userContextId=7:3"_ns);
+  rust_net_alt_svc_cache_key(&https, &host, 8443, false, &container, true,
+                             &key);
+  EXPECT_EQ(key, "https:example.com:8443:.:^userContextId=7:3"_ns);
+}
+
 TEST(HttpFields, ParameterLists)
 {
   const nsCString header(

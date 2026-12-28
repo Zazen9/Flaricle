@@ -10,9 +10,7 @@
 #include "mozilla/Atomics.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/SyncRunnable.h"
-#include "mozilla/TimeStamp.h"
 #include "mozilla/dom/PContent.h"
-#include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
 #include "mozilla/net/rust_helper.h"
 #include "nsEscape.h"
 #include "nsHttpConnectionInfo.h"
@@ -346,27 +344,10 @@ void AltSvcMapping::MakeHashKey(nsCString& outKey,
                                 int32_t originPort, bool privateBrowsing,
                                 const OriginAttributes& originAttributes,
                                 bool aHttp3) {
-  outKey.Truncate();
-
-  if (originPort == -1) {
-    bool isHttps = originScheme.EqualsLiteral("https");
-    originPort = isHttps ? NS_HTTPS_DEFAULT_PORT : NS_HTTP_DEFAULT_PORT;
-  }
-
-  outKey.Append(originScheme);
-  outKey.Append(':');
-  outKey.Append(originHost);
-  outKey.Append(':');
-  outKey.AppendInt(originPort);
-  outKey.Append(':');
-  outKey.Append(privateBrowsing ? 'P' : '.');
-  outKey.Append(':');
   nsAutoCString suffix;
   originAttributes.CreateSuffix(suffix);
-  outKey.Append(suffix);
-  outKey.Append(':');
-
-  outKey.Append(aHttp3 ? '3' : '.');
+  rust_net_alt_svc_cache_key(&originScheme, &originHost, originPort,
+                             privateBrowsing, &suffix, aHttp3, &outKey);
 }
 
 int32_t AltSvcMapping::TTL() { return mExpiresAt - NowInSeconds(); }
@@ -766,13 +747,8 @@ already_AddRefed<AltSvcMapping> AltSvcCache::LookupMapping(
     return nullptr;
   }
 
-  int32_t ttl = mapping->TTL();
-  if (ttl <= 0) {
+  if (mapping->TTL() <= 0) {
     LOG(("AltSvcCache::LookupMapping %p expired hit - MISS\n", this));
-    if (mapping->IsHttp3() && mapping->NPNToken() == "h3"_ns) {
-      glean::http::altsvc_h3_expired_staleness.AccumulateRawDuration(
-          TimeDuration::FromSeconds(-ttl));
-    }
     (void)mStorage->Remove(key, mapping->Private()
                                     ? nsIDataStorage::DataType::Private
                                     : nsIDataStorage::DataType::Persistent);
@@ -828,9 +804,6 @@ void AltSvcCache::UpdateAltServiceMapping(
            "%p\n",
            this, map, existing.get()));
       existing->SetExpiresAt(map->GetExpiresAt());
-      glean::http::altsvc_mapping_changed_target
-          .EnumGet(glean::http::AltsvcMappingChangedTargetLabel::eFalse)
-          .Add();
       return;
     }
 
@@ -845,9 +818,6 @@ void AltSvcCache::UpdateAltServiceMapping(
     // new alternate. start new validation
     LOG(("AltSvcCache::UpdateAltServiceMapping %p map %p may overwrite %p\n",
          this, map, existing.get()));
-    glean::http::altsvc_mapping_changed_target
-        .EnumGet(glean::http::AltsvcMappingChangedTargetLabel::eTrue)
-        .Add();
   }
 
   if (existing && !existing->Validated()) {

@@ -122,6 +122,8 @@ WebTransport stream error conversion now uses Rust for the full 32-bit HTTP/3 ap
 
 HTTP diagnostic logging now shares Rust classification for cookie and authentication headers across structured fields, raw response lines, and trailers. The line parser returns only the original name length for a redaction. Gecko owns the logging preference and formats the masked value. Rust tests cover all seven private names, lookalikes, whitespace, empty values, and embedded delimiters.
 
+Alt-Svc cache keys are assembled in Rust with the existing persisted format, including the origin attributes suffix, private browsing marker, and HTTP/3 marker. Gecko supplies the canonical suffix. The native `HttpFields.AltSvcCacheKey` test checks exact keys for default and explicit ports and a container suffix.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
@@ -171,6 +173,8 @@ Ordinary user-initiated redirect sign-in proceeds without an extra Flaricle prom
 If the browser cannot reliably identify result delivery, use a provider-supported popup or full-page flow. If neither is available, explain the limitation and keep storage partitioned. Test continuing in a second tab after closing the first, revocation when the last requesting-site tab closes, completion with both tabs still open, delayed session creation, cancellation, prompt denial, expiry during verification, unrelated tabs, third-party redirects, and crash/session restore. Use a controllable clock to test access immediately before and at expiry. [Storage Access API](https://developer.mozilla.org/en-US/docs/Web/API/Storage_Access_API)
 
 ## Telemetry removal
+
+The Alt-Svc cache no longer collects expired HTTP/3 mapping ages or counts route target changes. Both Glean definitions and their recording sites have been removed.
 
 SessionStartup uses shutdown checkpoints and the legacy session state flag to classify crashes locally. It skips the availability event, preference snapshots for reporting, and the idle traversal that counted pinned tabs. Tab-group integrity checks still warn locally about damaged references before deferred restore discards the old state. The checks no longer tally healthy groups or write Glean counters.
 

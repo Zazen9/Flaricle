@@ -5796,8 +5796,6 @@ interface GleanImpl {
   }
 
   http: {
-    altsvcH3ExpiredStaleness: GleanTimingDistribution;
-    altsvcMappingChangedTarget: Record<"false"|"true", GleanCounter>;
     cacheDisposition: GleanDualLabeledCounter;
     cacheLmInconsistent: Record<"false"|"true", GleanCounter>;
     channelDisposition: GleanCustomDistribution;
