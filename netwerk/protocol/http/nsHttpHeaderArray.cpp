@@ -95,6 +95,29 @@ nsresult nsHttpHeaderArray::SetHeader(
   return NS_OK;
 }
 
+nsresult nsHttpHeaderArray::MergeHeader(const nsHttpAtom& header,
+                                        nsEntry* entry, const nsACString& value,
+                                        HeaderVariety variety) {
+  // The incoming value may borrow storage from the entry being extended.
+  const nsCString incoming(value);
+  if (entry->variety == eVarietyResponseNetOriginalAndResponse) {
+    MOZ_ASSERT(variety == eVarietyResponse);
+    nsCString newValue = entry->value;
+    if (!rust_net_merge_header_value(&header.val(), &incoming, &newValue)) {
+      return NS_OK;
+    }
+    entry->variety = eVarietyResponseNetOriginal;
+    // Appending an entry can reallocate mHeaders, invalidating entry.
+    const nsCString originalName = entry->headerNameOriginal;
+    return SetHeader_internal(header, originalName, newValue, eVarietyResponse);
+  }
+
+  if (rust_net_merge_header_value(&header.val(), &incoming, &entry->value)) {
+    entry->variety = variety;
+  }
+  return NS_OK;
+}
+
 nsresult nsHttpHeaderArray::SetHeader_internal(
     const nsHttpAtom& header, const nsACString& headerName,
     const nsACString& value, nsHttpHeaderArray::HeaderVariety variety) {

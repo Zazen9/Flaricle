@@ -321,6 +321,41 @@ TEST(HttpFields, FlattenWithPruning)
       "Proxy-Authorization: secret\r\nset-cookie: token\r\naCcEpT: text/plain\r\n"_ns);
 }
 
+TEST(HttpFields, MergedHeaderValues)
+{
+  for (const auto* name : {"Set-Cookie", "WWW-Authenticate",
+                           "Proxy-Authenticate", "Accept", "X-Frame-Options"}) {
+    SCOPED_TRACE(name);
+    nsHttpHeaderArray headers;
+    const nsCString field(name);
+    const auto atom = nsHttp::ResolveAtom(field);
+    const nsCString empty;
+    ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(atom, field, empty, true));
+    ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(atom, field, "one"_ns, true));
+    ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(atom, field, empty, true));
+    ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(atom, field, "two"_ns, true));
+    nsCString merged;
+    ASSERT_EQ(NS_OK, headers.GetHeader(atom, merged));
+    if (atom == nsHttp::X_Frame_Options) {
+      EXPECT_EQ(merged, ", one, , two"_ns);
+    } else if (atom == nsHttp::Accept) {
+      EXPECT_EQ(merged, "one, two"_ns);
+    } else {
+      EXPECT_EQ(merged, "one\ntwo"_ns);
+    }
+
+    nsCString original, expected;
+    headers.FlattenOriginalHeader(original);
+    for (auto value : {"", "one", "", "two"}) {
+      expected.Append(field);
+      expected.AppendLiteral(": ");
+      expected.Append(value);
+      expected.AppendLiteral("\r\n");
+    }
+    EXPECT_EQ(original, expected);
+  }
+}
+
 TEST(HttpFields, AltSvcCacheKey)
 {
   nsCString key;

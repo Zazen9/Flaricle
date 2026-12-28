@@ -69,6 +69,38 @@ pub extern "C" fn rust_net_duplicate_header_action(
     duplicate_action(name, previous, incoming, network, merge)
 }
 
+fn merge_separator(
+    name: &[u8],
+    previous_empty: bool,
+    incoming_empty: bool,
+) -> Option<&'static [u8]> {
+    let keep_empty = name == b"X-Frame-Options";
+    if incoming_empty && !keep_empty {
+        return None;
+    }
+    if previous_empty && !keep_empty {
+        return Some(b"");
+    }
+    Some(match name {
+        b"Set-Cookie" | b"WWW-Authenticate" | b"Proxy-Authenticate" => b"\n",
+        _ => b", ",
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_merge_header_value(
+    name: &nsACString,
+    incoming: &nsACString,
+    output: &mut nsACString,
+) -> bool {
+    let Some(separator) = merge_separator(name, output.is_empty(), incoming.is_empty()) else {
+        return false;
+    };
+    output.append(separator);
+    output.append(incoming);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

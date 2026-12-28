@@ -132,6 +132,8 @@ Request, response, and original response header blocks share a Rust wire seriali
 
 Rust now selects the action for duplicate HTTP fields in the network parser and in request or response header edits. It compares singleton values, normalizes repeated Content-Length values for comparison, and applies the first-value rule for Strict-Transport-Security. Gecko owns the ordered original and merged header entries. Rust unit tests exercise both entry points.
 
+Rust assembles the merged value for repeated fields, preserving separate cookie and authentication lines and meaningful empty X-Frame-Options values. The native `HttpFields.MergedHeaderValues` test exercises parsed response headers and checks all four original lines alongside the merged result.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

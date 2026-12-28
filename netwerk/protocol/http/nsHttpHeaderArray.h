@@ -215,47 +215,6 @@ inline int32_t nsHttpHeaderArray::LookupEntry(const nsHttpAtom& header,
   return index;
 }
 
-[[nodiscard]] inline nsresult nsHttpHeaderArray::MergeHeader(
-    const nsHttpAtom& header, nsEntry* entry, const nsACString& value,
-    nsHttpHeaderArray::HeaderVariety variety) {
-  // An empty X-Frame-Options value still has effect, so treat it as non-empty.
-  if (value.IsEmpty() && header != nsHttp::X_Frame_Options) {
-    return NS_OK;
-  }
-
-  auto AppendSeparator = [&header](nsCString& s) {
-    if (header == nsHttp::Set_Cookie || header == nsHttp::WWW_Authenticate ||
-        header == nsHttp::Proxy_Authenticate) {
-      s.Append('\n');
-    } else {
-      s.AppendLiteral(", ");
-    }
-  };
-
-  if (entry->variety == eVarietyResponseNetOriginalAndResponse) {
-    MOZ_ASSERT(variety == eVarietyResponse);
-    entry->variety = eVarietyResponseNetOriginal;
-    // Copy both fields because SetHeader_internal -> AppendElement may
-    // reallocate mHeaders, invalidating the entry pointer.
-    nsCString headerNameOriginal = entry->headerNameOriginal;
-    nsCString newValue = entry->value;
-    if (!newValue.IsEmpty() || header == nsHttp::X_Frame_Options) {
-      AppendSeparator(newValue);
-    }
-    newValue.Append(value);
-    return SetHeader_internal(header, headerNameOriginal, newValue,
-                              eVarietyResponse);
-  }
-
-  // Common path: append directly to entry->value, no temporary needed.
-  if (!entry->value.IsEmpty() || header == nsHttp::X_Frame_Options) {
-    AppendSeparator(entry->value);
-  }
-  entry->value.Append(value);
-  entry->variety = variety;
-  return NS_OK;
-}
-
 }  // namespace net
 }  // namespace mozilla
 
