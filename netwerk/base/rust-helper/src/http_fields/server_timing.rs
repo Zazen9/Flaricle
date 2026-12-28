@@ -63,6 +63,45 @@ pub extern "C" fn rust_net_server_timing_metric(
     }
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct ServerTimingTrailer {
+    name_start: u32,
+    name_length: u32,
+    value_start: u32,
+    value_length: u32,
+    next: u32,
+}
+
+fn next_timing_trailer(block: &[u8], mut start: usize) -> ServerTimingTrailer {
+    while let Some(rest) = block.get(start..).filter(|rest| !rest.is_empty()) {
+        let end = rest.iter().position(|&byte| byte == b'\n');
+        let line = &rest[..end.unwrap_or(rest.len())];
+        let next = start + line.len() + usize::from(end.is_some());
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let field = super::header_line(line);
+        if line[..field.name_length as usize].eq_ignore_ascii_case(b"Server-Timing") {
+            return ServerTimingTrailer {
+                name_start: start as u32,
+                name_length: field.name_length,
+                value_start: start as u32 + field.value_start,
+                value_length: field.value_length,
+                next: next as u32,
+            };
+        }
+        start = next;
+    }
+    ServerTimingTrailer::default()
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_next_timing_trailer(
+    block: &nsACString,
+    start: u32,
+) -> ServerTimingTrailer {
+    next_timing_trailer(block, start as usize)
+}
+
 #[cfg(test)]
 mod server_timing_tests {
     use super::*;
@@ -76,5 +115,32 @@ mod server_timing_tests {
         let description = fields.description.unwrap();
         assert!(description.quoted);
         assert_eq!(description.value(metric), b"a;,b");
+    }
+}
+
+#[cfg(test)]
+mod trailer_tests {
+    use super::next_timing_trailer;
+
+    #[test]
+    fn preserves_matching_fields_across_line_endings() {
+        let block =
+            b"Other: no\nServer-Timing : bad\r\n\r\nsErVeR-tImInG: \ta\0b \r\nServer-Timing:\r";
+        let first = next_timing_trailer(block, 0);
+        let name = first.name_start as usize;
+        let value = first.value_start as usize;
+        assert_eq!(
+            &block[name..name + first.name_length as usize],
+            b"sErVeR-tImInG"
+        );
+        assert_eq!(&block[value..value + first.value_length as usize], b"a\0b");
+        let second = next_timing_trailer(block, first.next as usize);
+        assert_eq!(second.name_length, 13);
+        assert_eq!(second.value_length, 0);
+        assert_eq!(second.next as usize, block.len());
+        assert_eq!(
+            next_timing_trailer(block, second.next as usize).name_length,
+            0
+        );
     }
 }

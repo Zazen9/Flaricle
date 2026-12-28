@@ -114,6 +114,8 @@ Disk cache restoration reads original and consolidated response headers in batch
 
 Live response headers also use Rust field offsets. The parser ignores malformed names and rejects a NUL in the value of a valid field before Gecko stores it. Gecko borrows the trimmed value and original name while applying the field, eliminating two temporary string assignments per accepted line. `LiveResponseFieldOwnership` covers input-buffer reuse and both rejection paths.
 
+HTTP transaction trailers use a Rust iterator that returns offsets for each Server-Timing field. Other trailer names bypass Gecko atom resolution. Gecko stores matching names and trimmed values in wire order. The Rust test `preserves_matching_fields_across_line_endings` covers mixed case, unrelated and malformed fields, binary values, and a final field without a newline.
+
 Failed proxy CONNECT responses use the Rust HTTP status module to select the Gecko error reported by HTTP channels, DNS-over-HTTPS and HTTPS-Only Mode. Tests cover deployed proxies’ DNS and target-connection conventions, authentication, timeouts and unrecognized statuses.
 
 Server-Timing headers and trailers use the Rust HTTP field parser to select each metric and its first duration and description. Gecko constructs the exposed timing objects and performs its existing duration conversion. The parser walks one metric at a time and avoids materializing nested parameter arrays.

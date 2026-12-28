@@ -40,6 +40,7 @@
 #include "SpeculativeTransaction.h"
 #include "mozilla/Preferences.h"
 #include "nsHttpRequestHead.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsHttpResponseHead.h"
 #include "nsICancelable.h"
 #include "nsIClassOfService.h"
@@ -3811,28 +3812,17 @@ void nsHttpTransaction::SetHttpTrailers(nsCString& aTrailers) {
     }
   }
 
-  int32_t cur = 0;
-  int32_t len = aTrailers.Length();
-  while (cur < len) {
-    int32_t newline = aTrailers.FindCharInSet("\n", cur);
-    if (newline == -1) {
-      newline = len;
+  uint32_t offset = 0;
+  while (offset < aTrailers.Length()) {
+    const auto field = rust_net_next_timing_trailer(&aTrailers, offset);
+    if (!field.name_length) {
+      break;
     }
-
-    int32_t end =
-        (newline && aTrailers[newline - 1] == '\r') ? newline - 1 : newline;
-    nsDependentCSubstring line(aTrailers, cur, end);
-    nsHttpAtom hdr;
-    nsAutoCString hdrNameOriginal;
-    nsAutoCString val;
-    if (NS_SUCCEEDED(httpTrailers->ParseHeaderLine(line, &hdr, &hdrNameOriginal,
-                                                   &val))) {
-      if (hdr == nsHttp::Server_Timing) {
-        (void)httpTrailers->SetHeaderFromNet(hdr, hdrNameOriginal, val, true);
-      }
-    }
-
-    cur = newline + 1;
+    (void)httpTrailers->SetHeaderFromNet(
+        nsHttp::Server_Timing,
+        Substring(aTrailers, field.name_start, field.name_length),
+        Substring(aTrailers, field.value_start, field.value_length), true);
+    offset = field.next;
   }
 
   if (httpTrailers->Count() == 0) {
