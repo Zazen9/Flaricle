@@ -423,6 +423,7 @@ pub struct HttpLineSegment {
     length: u32,
     complete: bool,
     previous: BufferedHttpLine,
+    borrow_until_next: bool,
 }
 
 #[repr(C)]
@@ -436,7 +437,7 @@ fn line_segments(mut bytes: &[u8], mut pending: bool, mut have_status: bool) -> 
         segments: [HttpLineSegment::default(); 16],
         count: 0,
     };
-    for slot in &mut batch.segments {
+    for index in 0..batch.segments.len() {
         if bytes.is_empty() {
             break;
         }
@@ -454,11 +455,15 @@ fn line_segments(mut bytes: &[u8], mut pending: bool, mut have_status: bool) -> 
             BufferedHttpLine::Parse
         };
         pending = complete;
-        *slot = HttpLineSegment {
+        if index != 0 && previous == BufferedHttpLine::Parse {
+            batch.segments[index - 1].borrow_until_next = true;
+        }
+        batch.segments[index] = HttpLineSegment {
             consumed: consumed as u32,
             length: (content.len() + usize::from(complete)) as u32,
             complete,
             previous,
+            borrow_until_next: false,
         };
         batch.count += 1;
         // Leave bytes following the empty line to the next response or body reader.
@@ -482,6 +487,16 @@ pub extern "C" fn rust_net_http_line_segments(
 #[cfg(test)]
 mod segment_tests {
     use super::*;
+
+    #[test]
+    fn borrowed_segments_end_before_a_known_parse() {
+        let batch = line_segments(b"A: one\r\nB: two\n more\nC: three\n", false, true);
+        let flags: Vec<_> = batch.segments[..batch.count as usize]
+            .iter()
+            .map(|segment| segment.borrow_until_next)
+            .collect();
+        assert_eq!(flags, [true, false, true, false]);
+    }
 
     #[test]
     fn status_lines_and_folded_fields_across_reads() {

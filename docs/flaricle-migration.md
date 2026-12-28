@@ -100,6 +100,8 @@ Live HTTP transactions use Rust to locate the status line across input fragments
 
 Rust also frames incoming HTTP/1 header segments in batches of up to 16 using the vendored memchr crate. It reports both consumed wire bytes and normalized lengths for Gecko’s line buffer. The scanner stops at a blank line so body bytes and subsequent responses remain available to their readers. The framing pass also marks when Gecko should append to an unfinished line, unfold a continuation, or parse the previous line. `status_lines_and_folded_fields_across_reads` covers those transitions, including whitespace immediately after the status line. The Rust test `wire_lengths_and_normalized_lengths` covers mixed delimiters, a trailing CR, the body boundary and batch rollover.
 
+When the next segment in the batch confirms a complete line can be parsed, Gecko can borrow its bytes through that parse. Split lines, folds with buffered content, and lines at the end of a batch still use the transaction buffer. The native `BorrowedAndFoldedResponseFields` case reads both kinds of field after the receive buffer has been released.
+
 Response Content-Length parsing compares borrowed header fields in Rust and updates the response head only after a valid length is available. Its unit tests cover repeated values, conflicting spellings, trailing separators and signed integer limits.
 
 Separate Content-Length header lines use a borrowed Rust comparison that preserves spelling and the cross-line trailing-comma rule. Partial responses use the same decimal conversion for the total after the last slash in Content-Range. The native `RepeatedLengthAndRangeTotal` test exercises both through the response head.

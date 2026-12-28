@@ -289,9 +289,10 @@ class nsHttpTransaction final : public nsAHttpTransaction,
   // early-data send point. Caller must hold mLock.
   void Apply0RTTTimingOverride();
   char* LocateHttpStart(char* buf, uint32_t len, bool aAllowPartialMatch);
-  [[nodiscard]] nsresult ParseLine(nsACString& line);
+  [[nodiscard]] nsresult ParseLine(const nsACString& line);
   [[nodiscard]] nsresult ParseLineSegment(char* bytes,
-                                          const HttpLineSegment& segment);
+                                          const HttpLineSegment& segment,
+                                          nsDependentCSubstring& borrowed);
   [[nodiscard]] nsresult ParseHead(char*, uint32_t count, uint32_t* countRead);
   [[nodiscard]] nsresult HandleContentStart();
   [[nodiscard]] nsresult HandleContent(char*, uint32_t count,

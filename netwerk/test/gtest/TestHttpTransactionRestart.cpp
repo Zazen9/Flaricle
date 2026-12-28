@@ -317,6 +317,28 @@ TEST(HttpTransactionRestart, CloseParsesHeadersAfterDetach)
   });
 }
 
+TEST(HttpTransactionRestart, BorrowedAndFoldedResponseFields)
+{
+  EnsureHttpHandler();
+  RunOnSocketThread([]() {
+    RefPtr<nsHttpConnectionInfo> ci =
+        new nsHttpConnectionInfo("127.0.0.1"_ns, 443, ""_ns, ""_ns, nullptr,
+                                 OriginAttributes(), /*endToEndSSL*/ true);
+    nsHttpRequestHead reqHead;
+    RefPtr<nsHttpTransaction> trans =
+        MakeTransaction(ci, &reqHead, nullptr, /*aIsStreaming*/ false);
+    CloseDetachedWithPartialHeaders(
+        trans, "HTTP/1.1 200 OK\r\nAccept: first\r\nVary: one\r\n two\r\n"
+               "Content-Length: 0\r\n"_ns);
+    ASSERT_TRUE(trans->ResponseHead());
+    nsCString value;
+    ASSERT_EQ(trans->ResponseHead()->GetHeader(nsHttp::Accept, value), NS_OK);
+    EXPECT_EQ(value, "first"_ns);
+    ASSERT_EQ(trans->ResponseHead()->GetHeader(nsHttp::Vary, value), NS_OK);
+    EXPECT_EQ(value, "one two"_ns);
+  });
+}
+
 // Neither must the end of an ignored 1xx response's headers (bug 2095682).
 TEST(HttpTransactionRestart, CloseParses1xxHeadersAfterDetach)
 {

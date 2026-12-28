@@ -2324,7 +2324,7 @@ char* nsHttpTransaction::LocateHttpStart(char* buf, uint32_t len,
   return offset < 0 ? nullptr : buf + offset;
 }
 
-nsresult nsHttpTransaction::ParseLine(nsACString& line) {
+nsresult nsHttpTransaction::ParseLine(const nsACString& line) {
   if (LOG1_ENABLED()) {
     nsAutoCString sanitized;
     LOG1(("nsHttpTransaction::ParseLine [%s]\n",
@@ -2345,11 +2345,16 @@ nsresult nsHttpTransaction::ParseLine(nsACString& line) {
   return rv;
 }
 
-nsresult nsHttpTransaction::ParseLineSegment(char* bytes,
-                                             const HttpLineSegment& segment) {
+nsresult nsHttpTransaction::ParseLineSegment(
+    char* bytes, const HttpLineSegment& segment, nsDependentCSubstring& borrowed) {
   MOZ_ASSERT(!mHaveAllHeaders, "already have all headers");
 
-  if (segment.previous != BufferedHttpLine::Append) {
+  if (!borrowed.IsEmpty()) {
+    MOZ_ASSERT(segment.previous == BufferedHttpLine::Parse && mLineBuf.IsEmpty());
+    nsresult rv = ParseLine(borrowed);
+    borrowed.Truncate();
+    NS_ENSURE_SUCCESS(rv, rv);
+  } else if (segment.previous != BufferedHttpLine::Append) {
     mLineBuf.Truncate(mLineBuf.Length() - 1);
     if (segment.previous == BufferedHttpLine::Parse) {
       nsresult rv = ParseLine(mLineBuf);
@@ -2360,6 +2365,11 @@ nsresult nsHttpTransaction::ParseLineSegment(char* bytes,
     }
   }
 
+  if (segment.borrow_until_next && mLineBuf.IsEmpty() && !mHaveAllHeaders) {
+    MOZ_ASSERT(segment.complete && segment.length > 1);
+    borrowed.Rebind(bytes, segment.length - 1);
+    return NS_OK;
+  }
   if (segment.complete) {
     bytes[segment.length - 1] = '\n';
   }
@@ -2542,11 +2552,12 @@ nsresult nsHttpTransaction::ParseHead(char* buf, uint32_t count,
     const auto batch = rust_net_http_line_segments(
         &remaining, !mLineBuf.IsEmpty() && mLineBuf.Last() == '\n',
         mHaveStatusLine);
+    nsDependentCSubstring borrowed;
     for (uint32_t i = 0; i < batch.count; ++i) {
       const auto& segment = batch.segments[i];
       *countRead += segment.consumed;
       if (segment.length) {
-        nsresult rv = ParseLineSegment(buf, segment);
+        nsresult rv = ParseLineSegment(buf, segment, borrowed);
         if (NS_FAILED(rv)) return rv;
       }
       if (mHaveAllHeaders) return NS_OK;
