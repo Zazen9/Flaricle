@@ -6,6 +6,77 @@ use nsstring::nsACString;
 use std::ffi::c_char;
 use std::fmt::Write;
 
+/// Maps a failed proxy CONNECT response for HTTP channels and DNS-over-HTTPS.
+#[no_mangle]
+pub extern "C" fn rust_net_proxy_response_error(status: u32) -> nserror::nsresult {
+    use nserror::*;
+    match status {
+        300 | 301 | 302 | 303 | 307 | 308 => NS_ERROR_CONNECTION_REFUSED,
+        // Deployed proxies use these statuses for DNS lookup failures.
+        404 | 400 | 500 => NS_ERROR_UNKNOWN_HOST,
+        401 => NS_ERROR_PROXY_UNAUTHORIZED,
+        402 => NS_ERROR_PROXY_PAYMENT_REQUIRED,
+        403 => NS_ERROR_PROXY_FORBIDDEN,
+        405 => NS_ERROR_PROXY_METHOD_NOT_ALLOWED,
+        406 => NS_ERROR_PROXY_NOT_ACCEPTABLE,
+        407 => NS_ERROR_PROXY_AUTHENTICATION_FAILED,
+        408 => NS_ERROR_PROXY_REQUEST_TIMEOUT,
+        409 => NS_ERROR_PROXY_CONFLICT,
+        410 => NS_ERROR_PROXY_GONE,
+        411 => NS_ERROR_PROXY_LENGTH_REQUIRED,
+        412 => NS_ERROR_PROXY_PRECONDITION_FAILED,
+        413 => NS_ERROR_PROXY_REQUEST_ENTITY_TOO_LARGE,
+        414 => NS_ERROR_PROXY_REQUEST_URI_TOO_LONG,
+        415 => NS_ERROR_PROXY_UNSUPPORTED_MEDIA_TYPE,
+        416 => NS_ERROR_PROXY_REQUESTED_RANGE_NOT_SATISFIABLE,
+        417 => NS_ERROR_PROXY_EXPECTATION_FAILED,
+        421 => NS_ERROR_PROXY_MISDIRECTED_REQUEST,
+        425 => NS_ERROR_PROXY_TOO_EARLY,
+        426 => NS_ERROR_PROXY_UPGRADE_REQUIRED,
+        428 => NS_ERROR_PROXY_PRECONDITION_REQUIRED,
+        429 => NS_ERROR_PROXY_TOO_MANY_REQUESTS,
+        431 => NS_ERROR_PROXY_REQUEST_HEADER_FIELDS_TOO_LARGE,
+        451 => NS_ERROR_PROXY_UNAVAILABLE_FOR_LEGAL_REASONS,
+        501 => NS_ERROR_PROXY_NOT_IMPLEMENTED,
+        502 => NS_ERROR_PROXY_BAD_GATEWAY,
+        // Squid uses 503 for a failed connection to the target.
+        503 => NS_ERROR_CONNECTION_REFUSED,
+        504 => NS_ERROR_PROXY_GATEWAY_TIMEOUT,
+        505 => NS_ERROR_PROXY_VERSION_NOT_SUPPORTED,
+        506 => NS_ERROR_PROXY_VARIANT_ALSO_NEGOTIATES,
+        510 => NS_ERROR_PROXY_NOT_EXTENDED,
+        511 => NS_ERROR_PROXY_NETWORK_AUTHENTICATION_REQUIRED,
+        _ => NS_ERROR_PROXY_CONNECTION_REFUSED,
+    }
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::rust_net_proxy_response_error;
+    use nserror::*;
+
+    #[test]
+    fn connect_statuses() {
+        for (status, error) in [
+            (206, NS_ERROR_PROXY_CONNECTION_REFUSED),
+            (302, NS_ERROR_CONNECTION_REFUSED),
+            (304, NS_ERROR_PROXY_CONNECTION_REFUSED),
+            (400, NS_ERROR_UNKNOWN_HOST),
+            (404, NS_ERROR_UNKNOWN_HOST),
+            (407, NS_ERROR_PROXY_AUTHENTICATION_FAILED),
+            (429, NS_ERROR_PROXY_TOO_MANY_REQUESTS),
+            (500, NS_ERROR_UNKNOWN_HOST),
+            (502, NS_ERROR_PROXY_BAD_GATEWAY),
+            (503, NS_ERROR_CONNECTION_REFUSED),
+            (504, NS_ERROR_PROXY_GATEWAY_TIMEOUT),
+            (511, NS_ERROR_PROXY_NETWORK_AUTHENTICATION_REQUIRED),
+            (u32::MAX, NS_ERROR_PROXY_CONNECTION_REFUSED),
+        ] {
+            assert_eq!(rust_net_proxy_response_error(status), error);
+        }
+    }
+}
+
 /// Return a process-lifetime, NUL-terminated literal suitable for Gecko's AssignLiteral.
 #[no_mangle]
 pub extern "C" fn rust_net_reason_phrase(code: u16, length: &mut u32) -> *const c_char {

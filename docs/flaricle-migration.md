@@ -112,6 +112,8 @@ Request heads and redirects use a shared Rust method classifier. Custom WebDAV m
 
 Disk cache restoration reads original and consolidated response headers through one bounded Rust line scanner. Original metadata is borrowed read-only, and Gecko applies complete lines in order, preserving partial results when the last line is truncated.
 
+Failed proxy CONNECT responses use the Rust HTTP status module to select the Gecko error reported by HTTP channels, DNS-over-HTTPS and HTTPS-Only Mode. Tests cover deployed proxies’ DNS and target-connection conventions, authentication, timeouts and unrecognized statuses.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
