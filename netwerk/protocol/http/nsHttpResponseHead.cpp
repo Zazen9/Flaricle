@@ -757,7 +757,9 @@ nsresult nsHttpResponseHead::GetAgeValue_locked(uint32_t* result) const {
   const char* val = mHeaders.PeekHeader(nsHttp::Age);
   if (!val) return NS_ERROR_NOT_AVAILABLE;
 
-  *result = (uint32_t)atoi(val);
+  const int64_t seconds = rust_net_http_age(val);
+  *result = seconds < 0 ? static_cast<uint32_t>(atoi(val))
+                        : static_cast<uint32_t>(seconds);
   return NS_OK;
 }
 

@@ -140,6 +140,8 @@ Cached response updates use the Rust field policy before fetching a consolidated
 
 Date, Last-Modified and Expires share a parser for canonical HTTP dates backed by the vendored Rust `httpdate` crate. Noncanonical values go through the existing NSPR parser for compatibility. Rust unit cases cover epoch and leap-day conversion. The native `LastModifiedDateFormats` case exercises all three HTTP date formats and failure output.
 
+Cache Age conversion shares the Rust decimal-prefix scanner with HTTP length parsing. Age accepts signed decimal prefixes, maps a missing numeric prefix to zero, and retains the host conversion for values outside the native signed integer range. The native `AgeFieldPrefixes` test checks these field semantics through current-age computation, with integer boundaries covered in Rust.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

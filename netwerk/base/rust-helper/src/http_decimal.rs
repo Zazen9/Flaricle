@@ -12,7 +12,7 @@ pub struct HttpDecimal {
 }
 
 // Zero terminates both the bounded header field and the native string input.
-fn decimal_prefix(byte_at: impl Fn(usize) -> u8) -> Option<HttpDecimal> {
+fn signed_prefix(byte_at: impl Fn(usize) -> u8) -> Result<Option<HttpDecimal>, ()> {
     let mut offset = 0;
     let mut byte = byte_at(offset);
     while matches!(byte, b' ' | b'\t'..=b'\r') {
@@ -26,19 +26,43 @@ fn decimal_prefix(byte_at: impl Fn(usize) -> u8) -> Option<HttpDecimal> {
         byte = byte_at(offset);
     }
     if !byte.is_ascii_digit() {
-        return None;
+        return Ok(None);
     }
 
     let mut value = 0i64;
     while byte.is_ascii_digit() {
-        value = value.checked_mul(10)?.checked_add(i64::from(byte - b'0'))?;
+        let digit = i64::from(byte - b'0');
+        value = value
+            .checked_mul(10)
+            .and_then(|v| v.checked_add(digit))
+            .ok_or(())?;
         offset += 1;
         byte = byte_at(offset);
     }
-    (!negative || value == 0).then_some(HttpDecimal {
-        value,
+    Ok(Some(HttpDecimal {
+        value: if negative { -value } else { value },
         consumed: offset,
-    })
+    }))
+}
+
+fn decimal_prefix(byte_at: impl Fn(usize) -> u8) -> Option<HttpDecimal> {
+    signed_prefix(byte_at)
+        .ok()
+        .flatten()
+        .filter(|parsed| parsed.value >= 0)
+}
+
+fn age_seconds(byte_at: impl Fn(usize) -> u8) -> Option<u32> {
+    let Some(parsed) = signed_prefix(byte_at).ok()? else {
+        return Some(0);
+    };
+    i32::try_from(parsed.value).ok().map(|value| value as u32)
+}
+
+/// The caller supplies a NUL-terminated field. Preserve host atoi behavior outside int range.
+#[no_mangle]
+pub unsafe extern "C" fn rust_net_http_age(input: *const c_char) -> i64 {
+    age_seconds(|offset| unsafe { *input.add(offset) as u8 }).map_or(-1, i64::from)
 }
 
 pub(crate) fn complete_decimal(field: &[u8]) -> Option<i64> {
@@ -60,6 +84,23 @@ pub unsafe extern "C" fn rust_net_http_decimal(input: *const c_char) -> HttpDeci
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn age_decimal_prefixes() {
+        for (input, seconds) in [
+            (b"  +19, 27".as_slice(), Some(19)),
+            (b"-1", Some(u32::MAX)),
+            (b"-2147483648", Some(1 << 31)),
+            (b"2147483647", Some(i32::MAX as u32)),
+            (b"2147483648", None),
+            (b"-2147483649", None),
+            (b"999999999999999999999", None),
+            (b"+junk", Some(0)),
+            (b"9\0more", Some(9)),
+        ] {
+            assert_eq!(age_seconds(|i| input.get(i).copied().unwrap_or(0)), seconds);
+        }
+    }
 
     #[test]
     fn consumed_includes_whitespace_and_sign() {

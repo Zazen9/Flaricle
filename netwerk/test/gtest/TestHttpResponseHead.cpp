@@ -565,6 +565,21 @@ TEST(TestHttpResponseHead, CacheAgeAndStaleWindow)
   EXPECT_FALSE(head.StaleWhileRevalidate(1, 0));
 }
 
+TEST(TestHttpResponseHead, AgeFieldPrefixes)
+{
+  const auto check = [](const nsACString& line, uint32_t expected) {
+    nsHttpResponseHead head;
+    ASSERT_EQ(NS_OK, head.ParseHeaderLine(line));
+    uint32_t age;
+    ASSERT_EQ(NS_OK, head.ComputeCurrentAge(100, 100, &age));
+    EXPECT_EQ(expected, age);
+  };
+  check("Age: +0042, 8"_ns, 42);
+  check("Age: -1"_ns, UINT32_MAX);
+  check("Age: missing"_ns, 0);
+  check("Age:"_ns, 0);
+}
+
 TEST(TestHttpResponseHead, StatusLineCompatibility)
 {
   nsHttpResponseHead head;
