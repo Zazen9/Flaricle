@@ -30,6 +30,12 @@ const baseConfig = env => ({
         },
       },
       {
+        test: /\.ts$/,
+        exclude: /node_modules[\\/]/,
+        loader: vendored("babel-loader"),
+        options: { presets: [vendored("@babel/preset-typescript")] },
+      },
+      {
         // webpack 5 enforces fully-specified paths for ESM imports; disable for
         // .mjs so that bare specifiers like "react-dom/server.browser" resolve.
         test: /\.mjs$/,
@@ -38,7 +44,7 @@ const baseConfig = env => ({
     ],
   },
   resolve: {
-    extensions: [".js", ".jsx", ".mjs"],
+    extensions: [".js", ".jsx", ".mjs", ".ts"],
     modules: [nodeModules, "."],
   },
   resolveLoader: {

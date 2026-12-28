@@ -1,5 +1,5 @@
 {
-  "include": ["**/*.mjs", "**/*.jsx", "externals.d.ts"],
+  "include": ["**/*.mjs", "**/*.jsx", "**/*.ts"],
   "exclude": [
     "components/Base/Base.jsx",
     "components/Card/Card.jsx",
@@ -56,7 +56,6 @@
     "lib/panel-list-utils.jsx",
     "lib/perf-service.mjs",
     "lib/selectLayoutRender.mjs",
-    "lib/theme-picker-shown.mjs",
     "lib/usePointerReorder.jsx",
     "lib/useReorderFlip.jsx",
     "lib/utils.jsx"

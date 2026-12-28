@@ -11,7 +11,7 @@ import buildconfig
 from mozbuild.nodeutil import find_node_executable
 from mozbuild.util import FileAvoidWrite
 
-HASHED_EXTENSIONS = (".jsx", ".js", ".mjs", ".scss")
+HASHED_EXTENSIONS = (".jsx", ".js", ".mjs", ".ts", ".scss")
 
 
 def _newtab_dir():

@@ -36,13 +36,15 @@ The URL host classifier `IPv4Parser::EndsInANumber` calls `rust_net_host_ends_in
 
 Upstream's `ValidateIPv4Number`, `ParseIPv4Number10`, `ParseIPv4Number` and address assembly in `netwerk/base/IPv4Parser.cpp` map to `parse_ipv4_host` and `rust_net_normalize_ipv4` in `netwerk/base/rust-helper/src/lib.rs`. The Gecko adapter borrows the host for a single call and commits the formatted result on success. The Rust parser checks arithmetic and component widths and writes at most 15 bytes of dotted decimal. Run `./mach gtest 'TestStandardURL.*'` and `./mach test netwerk/test/unit/test_standardurl.js` after upstream parser changes. To compare normalization timings, run `GTEST_ALSO_RUN_DISABLED_TESTS=1 ./mach gtest 'TestStandardURL.DISABLED_NormalizePerf*'` on both builds.
 
+New Tab's `content-src/lib/theme-picker-shown.mjs` and `web-notification-icon.mjs` map to same-named `.ts` files. The Customize menu and notification card import them into the existing `activity-stream.bundle.js`. Babel strips the types in both webpack and Jest. The Mach build uses the preset pinned under `third_party/node`, and the local New Tab npm manifest pins the same preset. Include authored TypeScript in the bundle input hash and in the content project's type-check inputs. Run the two helpers' Jest suites and the headless `browser_customize_menu_render.js` test when rebasing these paths.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
 | --- | --- | --- |
 | URL host parsing | Numeric suffix classification and complete IPv4 normalization run in Rust. | Replay URL tests and normalization benchmarks when integrating upstream changes. |
 | Startup and session restore | Candidate for the first user-visible performance improvement. | Profile startup with a restored session, then isolate the costliest deterministic computation that can run independently of DOM and extension events. |
-| Privileged UI scripts | TypeScript build pilot pending. | Package one leaf module under its existing runtime name and exercise its caller, source maps, and incremental rebuild. |
+| Privileged UI scripts | New Tab bundles its theme-picker visibility and notification icon helpers from TypeScript. | Extend coverage to the next DOM-facing module. Standalone privileged module emission still needs its own packaging pilot. |
 | Site storage and sign-in | Policy documented and an embedded-provider partition baseline exists. | Extend tests to login completion and restart before integrating a short-lived grant. Check extension cookie access in the same scenarios. |
 | Media and memory | Candidates awaiting workload measurements. | Measure seek latency, dropped frames and retained memory before choosing a queue, buffer or cache to change. |
 

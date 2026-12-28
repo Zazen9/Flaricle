@@ -9,7 +9,7 @@ import {
   getNotificationIdsForUrl,
   originFromUrl,
 } from "content-src/lib/web-notification-match.mjs";
-import { proxiedIconUrl } from "content-src/lib/web-notification-icon.mjs";
+import { proxiedIconUrl } from "content-src/lib/web-notification-icon";
 import { CUSTOMIZE_PANEL_SOURCES } from "content-src/lib/constants.mjs";
 import React from "react";
 

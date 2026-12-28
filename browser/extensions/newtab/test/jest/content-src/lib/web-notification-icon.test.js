@@ -2,10 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { proxiedIconUrl } from "content-src/lib/web-notification-icon.mjs";
+import { proxiedIconUrl } from "content-src/lib/web-notification-icon";
 
 describe("web-notification-icon", () => {
   describe("proxiedIconUrl", () => {
+    it("omits a protocol-relative URL without contacting its origin", () => {
+      expect(proxiedIconUrl("//example.com/icon.png")).toBeNull();
+    });
+
     it("routes an https icon through the image proxy", () => {
       const url = proxiedIconUrl("https://example.com/icon.png");
       expect(url).toContain("https://img-getpocket.cdn.mozilla.net/");

@@ -6,11 +6,12 @@ export default {
   testEnvironment: "jsdom",
   moduleDirectories: ["node_modules", "<rootDir>"],
   transform: {
-    "^.+\\.m?jsx?$": [
+    "^.+\\.(?:m?jsx?|ts)$": [
       "babel-jest",
       {
         presets: [
           ["@babel/preset-env", { targets: { node: "current" } }],
+          "@babel/preset-typescript",
           ["@babel/preset-react", { runtime: "automatic" }],
         ],
       },
@@ -31,6 +32,7 @@ export default {
   collectCoverageFrom: [
     "content-src/**/*.jsx",
     "content-src/**/*.js",
+    "content-src/**/*.ts",
     "!content-src/**/*.test.*",
   ],
   // projectRoot makes lcov paths relative to the repository root, which the

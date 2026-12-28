@@ -74,6 +74,16 @@ def test_generate_js_returns_inputs(bundles, tmp_path):
     assert reused == built
 
 
+def test_typescript_edits_invalidate_bundle(bundles, tmp_path):
+    source = tmp_path / "content-src" / "picker.ts"
+    _write(source, "export const layout: string = 'compact';")
+    inputs = bundles._declared_inputs(str(tmp_path))
+    assert str(source) in inputs
+    digest = bundles._hash_sources(inputs)
+    _write(source, "export const layout: string = 'full';")
+    assert bundles._hash_sources(inputs) != digest
+
+
 def test_generate_css_returns_inputs(bundles, tmp_path):
     output = path.join(tmp_path, "css", "activity-stream.css")
     declared = bundles._declared_inputs(bundles._newtab_dir())

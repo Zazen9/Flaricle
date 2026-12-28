@@ -4,6 +4,16 @@
 
 import { CUSTOMIZE_SUBPANELS } from "./constants.mjs";
 
+interface PanelState {
+  showing: boolean;
+  activeSubpanel?: string | null;
+}
+
+interface ThemePicker extends HTMLElement {
+  layout?: string;
+  shown(): void;
+}
+
 const THEME_PICKER_TAG = "theme-picker";
 
 // Stands in for the previous props when CustomizeMenu mounts.
@@ -11,13 +21,13 @@ export const PANEL_HIDDEN = Object.freeze({ showing: false });
 
 // Only the most recent request for an element counts once the element is
 // defined; an earlier request that resolves later is dropped.
-const latestRequest = new WeakMap();
+const latestRequest = new WeakMap<ThemePicker, object>();
 
-export function isRootPanelVisible(props) {
+export function isRootPanelVisible(props: PanelState) {
   return Boolean(props.showing && !props.activeSubpanel);
 }
 
-export function isThemesPanelVisible(props) {
+export function isThemesPanelVisible(props: PanelState) {
   return Boolean(
     props.showing && props.activeSubpanel === CUSTOMIZE_SUBPANELS.THEMES
   );
@@ -26,13 +36,13 @@ export function isThemesPanelVisible(props) {
 const PICKERS = [
   [isRootPanelVisible, "compact"],
   [isThemesPanelVisible, "full"],
-];
+] as const;
 
 // React writes `layout` as an attribute while the element is still undefined
 // and as a property once it is defined, and lit does not reflect it back, so
 // check both.
-function findPicker(dialog, layout) {
-  for (const el of dialog.querySelectorAll(THEME_PICKER_TAG)) {
+function findPicker(dialog: ParentNode, layout: string) {
+  for (const el of dialog.querySelectorAll<ThemePicker>(THEME_PICKER_TAG)) {
     if ((el.layout ?? el.getAttribute("layout")) === layout) {
       return el;
     }
@@ -46,7 +56,10 @@ function findPicker(dialog, layout) {
  * the element is defined the panel may have closed or moved to a subpanel,
  * which is why the caller confirms the picker is still on screen.
  */
-export async function notifyThemePickerShown(el, isStillVisible = () => true) {
+export async function notifyThemePickerShown(
+  el: ThemePicker | null,
+  isStillVisible = () => true
+) {
   if (!el) {
     return;
   }
@@ -63,9 +76,9 @@ export async function notifyThemePickerShown(el, isStillVisible = () => true) {
 }
 
 export function notifyThemePickersOnTransition(
-  dialog,
-  prevProps,
-  getCurrentProps
+  dialog: ParentNode | null,
+  prevProps: PanelState,
+  getCurrentProps: () => PanelState
 ) {
   if (!dialog) {
     return;

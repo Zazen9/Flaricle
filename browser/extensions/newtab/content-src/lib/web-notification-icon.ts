@@ -25,7 +25,7 @@ const PROXY_FILTERS =
  * @param {string} [url] The icon URL the notification carried.
  * @returns {?string}
  */
-export function proxiedIconUrl(url) {
+export function proxiedIconUrl(url?: string | null): string | null {
   if (!url) {
     return null;
   }
