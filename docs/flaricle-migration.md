@@ -82,6 +82,14 @@ Ordinary user-initiated redirect sign-in proceeds without an extra Flaricle prom
 
 If the browser cannot reliably identify result delivery, use a provider-supported popup or full-page flow. If neither is available, explain the limitation and keep storage partitioned. Test continuing in a second tab after closing the first, revocation when the last requesting-site tab closes, completion with both tabs still open, delayed session creation, cancellation, prompt denial, expiry during verification, unrelated tabs, third-party redirects, and crash/session restore. Use a controllable clock to test access immediately before and at expiry. [Storage Access API](https://developer.mozilla.org/en-US/docs/Web/API/Storage_Access_API)
 
+## Telemetry removal
+
+Flaricle removes browser telemetry from Mozilla and other providers. Desktop Firefox-on-Glean starts with ordinary collection disabled. Its Rust uploader discards every request, including queued deletion requests from older profiles. Legacy TelemetrySend disables scheduled, standalone and shutdown submissions. On upstream merges check the transport implementations and run the FOG preference, OHTTP, and Flaricle legacy transport tests. Continue the inventory across crash submission, uninstall reporting, attribution, experiments, sponsored content, bundled SDKs, Android, and local metric stores. A desktop transport test covers only the paths it exercises.
+
+## Default appearance
+
+On the first desktop launch with this change, profiles without an explicit appearance choice start in Dark. Users can select Light or Device in the appearance picker. On HTTP and HTTPS pages, the FlaricleDarkPage child actor respects the preferred scheme and forced colors. It checks the root and body background before applying a screen-only fallback to light pages. The fallback reverses lightness and rotates hue, with counter-filters on images, video, canvas and embedded documents. GPU color clipping, CSS background images, author filters and compositor costs still need coverage. Run the browser-general dark page paint test when changing the actor.
+
 ## Firefox add-on compatibility
 
 Treat the matching upstream Firefox revision as the behavioral reference. Preserve WebExtensions API schemas, permissions, process isolation, identifiers, storage, background lifecycle, event ordering, and content-script worlds. Keep the Firefox-compatible runtime available to existing extensions. Validate extension-visible browser identity and version ranges when branding changes. Extension IDs affect update lookup and ownership of stored data. [Add-on identifiers](https://extensionworkshop.com/documentation/develop/extensions-and-the-add-on-id/)

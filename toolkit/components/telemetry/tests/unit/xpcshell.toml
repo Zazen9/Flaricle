@@ -28,6 +28,9 @@ run-if = [
 ]
 tags = "coverage"
 
+["test_FlaricleTelemetryTransport.js"]
+head = ""
+
 ["test_HealthPing.js"]
 skip-if = [
   "os == 'android' && arch == 'x86_64'",

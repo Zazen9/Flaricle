@@ -13,7 +13,6 @@ import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 
 import { ClientID } from "resource://gre/modules/ClientID.sys.mjs";
 import { Log } from "resource://gre/modules/Log.sys.mjs";
-import { ServiceRequest } from "resource://gre/modules/ServiceRequest.sys.mjs";
 
 import { TelemetryUtils } from "resource://gre/modules/TelemetryUtils.sys.mjs";
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
@@ -21,15 +20,12 @@ import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
-  NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
-  TelemetryHealthPing: "resource://gre/modules/HealthPing.sys.mjs",
   TelemetryReportingPolicy:
     "resource://gre/modules/TelemetryReportingPolicy.sys.mjs",
   TelemetryStorage: "resource://gre/modules/TelemetryStorage.sys.mjs",
 });
 
 const Utils = TelemetryUtils;
-const PREF_TELEMETRY_ENABLED = "toolkit.telemetry.enabled";
 
 const LOGGER_NAME = "Toolkit.Telemetry";
 const LOGGER_PREFIX = "TelemetrySend::";
@@ -41,13 +37,6 @@ const TOPIC_QUIT_APPLICATION_GRANTED = "quit-application-granted";
 const TOPIC_QUIT_APPLICATION_FORCED = "quit-application-forced";
 const PREF_CHANGED_TOPIC = "nsPref:changed";
 const TOPIC_PROFILE_CHANGE_NET_TEARDOWN = "profile-change-net-teardown";
-
-// Whether the FHR/Telemetry unification features are enabled.
-// Changing this pref requires a restart.
-const IS_UNIFIED_TELEMETRY = Services.prefs.getBoolPref(
-  TelemetryUtils.Preferences.Unified,
-  false
-);
 
 const MS_IN_A_MINUTE = 60 * 1000;
 
@@ -73,19 +62,6 @@ const SEND_TICK_DELAY = 1 * MS_IN_A_MINUTE;
 // SEND_MAXIMUM_BACKOFF_DELAY_MS.
 // This exponential backoff will be reset by external ping submissions & idle-daily.
 const SEND_MAXIMUM_BACKOFF_DELAY_MS = 120 * MS_IN_A_MINUTE;
-
-// Strings to map from XHR.errorCode to TELEMETRY_SEND_FAILURE_TYPE.
-// Echoes XMLHttpRequestMainThread's ErrorType enum.
-// Make sure that any additions done to XHR_ERROR_TYPE enum are also mirrored in
-// TELEMETRY_SEND_FAILURE_TYPE and TELEMETRY_SEND_FAILURE_TYPE_PER_PING's labels.
-const XHR_ERROR_TYPE = [
-  "eOK",
-  "eRequest",
-  "eUnreachable",
-  "eChannelOpen",
-  "eRedirect",
-  "eTerminated",
-];
 
 /**
  * This is a policy object used to override behavior within this module.
@@ -199,46 +175,8 @@ export function gzipCompressString(string) {
   return observer.buffer;
 }
 
-const STANDALONE_PING_TIMEOUT = 30 * 1000; // 30 seconds
-
-export function sendStandalonePing(endpoint, payload, extraHeaders = {}) {
-  return new Promise((resolve, reject) => {
-    let request = new ServiceRequest({ mozAnon: true });
-    request.mozBackgroundRequest = true;
-    request.timeout = STANDALONE_PING_TIMEOUT;
-
-    request.open("POST", endpoint, true);
-    request.overrideMimeType("text/plain");
-    request.setRequestHeader("Content-Type", "application/json; charset=UTF-8");
-    request.setRequestHeader("Content-Encoding", "gzip");
-    request.setRequestHeader("Date", new Date().toUTCString());
-    for (let header in extraHeaders) {
-      request.setRequestHeader(header, extraHeaders[header]);
-    }
-
-    request.onload = event => {
-      if (request.status !== 200) {
-        reject(event);
-      } else {
-        resolve(event);
-      }
-    };
-    request.onerror = reject;
-    request.onabort = reject;
-    request.ontimeout = reject;
-
-    let payloadStream = Cc[
-      "@mozilla.org/io/string-input-stream;1"
-    ].createInstance(Ci.nsIStringInputStream);
-
-    const utf8Payload = new TextEncoder().encode(payload);
-
-    payloadStream.setByteStringData(
-      gzipCompressString(arrayToString(utf8Payload))
-    );
-    request.sendInputStream(payloadStream);
-  });
-}
+// Existing callers can await completion without queuing a report.
+export async function sendStandalonePing() {}
 
 export var TelemetrySend = {
   get pendingPingCount() {
@@ -1320,247 +1258,7 @@ export var TelemetrySendImpl = {
     return "/submit/telemetry/" + slug;
   },
 
-  _doPingRequest(ping, id, url, options, errorHandler, onloadHandler) {
-    // Don't send cookies with these requests.
-    let request = new ServiceRequest({ mozAnon: true });
-    request.mozBackgroundRequest = true;
-    request.timeout = Policy.pingSubmissionTimeout();
-
-    request.open("POST", url, options);
-    request.overrideMimeType("text/plain");
-    request.setRequestHeader("Content-Type", "application/json; charset=UTF-8");
-    request.setRequestHeader("Date", Policy.now().toUTCString());
-    request.setRequestHeader("Content-Encoding", "gzip");
-    request.onerror = errorHandler;
-    request.ontimeout = errorHandler;
-    request.onabort = errorHandler;
-    request.onload = onloadHandler;
-    this._pendingPingRequests.set(id, request);
-
-    let startTime = Utils.monotonicNow();
-
-    // If that's a legacy ping format, just send its payload.
-    let networkPayload = isV4PingFormat(ping) ? ping : ping.payload;
-
-    const utf8Payload = new TextEncoder().encode(
-      JSON.stringify(networkPayload)
-    );
-
-    Glean.telemetry.stringify.accumulateSingleSample(
-      Utils.monotonicNow() - startTime
-    );
-
-    let payloadStream = Cc[
-      "@mozilla.org/io/string-input-stream;1"
-    ].createInstance(Ci.nsIStringInputStream);
-    startTime = Utils.monotonicNow();
-    const compressedPing = Policy.gzipCompressString(
-      arrayToString(utf8Payload)
-    );
-    payloadStream.setByteStringData(compressedPing);
-
-    // Check the size and drop pings which are too big.
-    const compressedPingSizeBytes = compressedPing.length;
-    if (compressedPingSizeBytes > lazy.TelemetryStorage.MAXIMUM_PING_SIZE) {
-      this._log.error(
-        "_doPing - submitted ping exceeds the size limit, size: " +
-          compressedPingSizeBytes
-      );
-      Glean.telemetry.pingSizeExceededSend.add(1);
-      Glean.telemetry.discardedSendPingsSize.accumulate(
-        Math.floor(compressedPingSizeBytes / 1024 / 1024)
-      );
-      // We don't need to call |request.abort()| as it was not sent yet.
-      this._pendingPingRequests.delete(id);
-
-      lazy.TelemetryHealthPing.recordDiscardedPing(ping.type);
-      return { promise: lazy.TelemetryStorage.removePendingPing(id) };
-    }
-
-    Glean.telemetry.compress.accumulateSingleSample(
-      Utils.monotonicNow() - startTime
-    );
-    request.sendInputStream(payloadStream);
-
-    return { payloadStream };
-  },
-
-  _doPing(ping, id, isPersisted) {
-    let startTime = ChromeUtils.now();
-
-    if (!this.sendingEnabled(ping)) {
-      // We can't send the pings to the server, so don't try to.
-      this._log.trace("_doPing - Can't send ping " + ping.id);
-      return Promise.resolve();
-    }
-
-    if (this._tooLateToSend) {
-      // Too late to send now. Reject so we pend the ping to send it next time.
-      this._log.trace("_doPing - Too late to send ping " + ping.id);
-      Glean.telemetry.sendFailureType.eTooLate.add(1);
-      Glean.telemetry.sendFailureTypePerPing.get(ping.type, "eTooLate").add(1);
-      return Promise.reject();
-    }
-
-    this._log.trace(
-      "_doPing - server: " +
-        this._server +
-        ", persisted: " +
-        isPersisted +
-        ", id: " +
-        id
-    );
-
-    const url = this._buildSubmissionURL(ping);
-
-    const monotonicStartTime = Utils.monotonicNow();
-    let deferred = Promise.withResolvers();
-
-    let onRequestFinished = (success, event) => {
-      let onCompletion = () => {
-        if (success) {
-          ChromeUtils.addProfilerMarker(
-            "Ping Send",
-            { category: "Telemetry", startTime },
-            getPingMarkerString(ping)
-          );
-          deferred.resolve();
-        } else {
-          deferred.reject(event);
-        }
-      };
-
-      this._pendingPingRequests.delete(id);
-      this._onPingRequestFinished(
-        success,
-        monotonicStartTime,
-        id,
-        isPersisted
-      ).then(
-        () => onCompletion(),
-        error => {
-          this._log.error(
-            "_doPing - request success: " + success + ", error: " + error
-          );
-          onCompletion();
-        }
-      );
-    };
-
-    let retryRequest = request => {
-      if (
-        this._shutdown ||
-        ServiceRequest.isOffline ||
-        Services.startup.shuttingDown ||
-        !request.bypassProxyEnabled ||
-        this._tooLateToSend ||
-        request.bypassProxy ||
-        !request.isProxied
-      ) {
-        return false;
-      }
-      ServiceRequest.logProxySource(request.channel, "telemetry.send");
-      // If the request failed, and it's using a proxy, automatically
-      // attempt without proxy.
-      let { payloadStream } = this._doPingRequest(
-        ping,
-        id,
-        url,
-        { bypassProxy: true },
-        errorHandler,
-        onloadHandler
-      );
-      this.payloadStream = payloadStream;
-      return true;
-    };
-
-    let errorHandler = event => {
-      let request = event.target;
-      if (retryRequest(request)) {
-        return;
-      }
-
-      let failure = event.type;
-      if (failure === "error") {
-        failure = XHR_ERROR_TYPE[request.errorCode];
-      }
-
-      lazy.TelemetryHealthPing.recordSendFailure(failure);
-
-      Glean.telemetry.sendFailureType[failure].add(1);
-      Glean.telemetry.sendFailureTypePerPing.get(ping.type, failure).add(1);
-
-      this._log.error(
-        "_doPing - error making request to " + url + ": " + failure
-      );
-      onRequestFinished(false, event);
-    };
-
-    let onloadHandler = event => {
-      let request = event.target;
-      let status = request.status;
-      let statusClass = status - (status % 100);
-      let success = false;
-
-      if (statusClass === 200) {
-        // We can treat all 2XX as success.
-        this._log.info("_doPing - successfully loaded, status: " + status);
-        success = true;
-      } else if (statusClass === 400) {
-        // 4XX means that something with the request was broken.
-        this._log.error(
-          "_doPing - error submitting to " +
-            url +
-            ", status: " +
-            status +
-            " - ping request broken?"
-        );
-        Glean.telemetry.pingEvictedForServerErrors.add(1);
-        // TODO: we should handle this better, but for now we should avoid resubmitting
-        // broken requests by pretending success.
-        success = true;
-      } else if (statusClass === 500) {
-        // 5XX means there was a server-side error and we should try again later.
-        this._log.error(
-          "_doPing - error submitting to " +
-            url +
-            ", status: " +
-            status +
-            " - server error, should retry later"
-        );
-      } else {
-        // We received an unexpected status code.
-        this._log.error(
-          "_doPing - error submitting to " +
-            url +
-            ", status: " +
-            status +
-            ", type: " +
-            event.type
-        );
-      }
-      if (!success && retryRequest(request)) {
-        return;
-      }
-
-      onRequestFinished(success, event);
-    };
-
-    let { payloadStream, promise } = this._doPingRequest(
-      ping,
-      id,
-      url,
-      {},
-      errorHandler,
-      onloadHandler
-    );
-    if (promise) {
-      return promise;
-    }
-    this.payloadStream = payloadStream;
-
-    return deferred.promise;
-  },
+  async _doPing() {},
 
   /**
    * Check if sending is temporarily disabled.
@@ -1577,40 +1275,8 @@ export var TelemetrySendImpl = {
     return this._sendingEnabled;
   },
 
-  /**
-   * Check if sending is disabled. If Telemetry is not allowed to upload,
-   * pings are not sent to the server.
-   * If trying to send a "deletion-request" ping, don't block it.
-   * If unified telemetry is off, don't send pings if Telemetry is disabled.
-   *
-   * @param {object} [ping=null] A ping to be checked.
-   * @return {boolean} True if pings can be send to the servers, false otherwise.
-   */
-  sendingEnabled(ping = null) {
-    // We only send pings from official builds, but allow overriding this for tests.
-    if (
-      !Services.telemetry.isOfficialTelemetry &&
-      !this._testMode &&
-      !this._overrideOfficialCheck
-    ) {
-      return false;
-    }
-
-    // With unified Telemetry, the FHR upload setting controls whether we can send pings.
-    // The Telemetry pref enables sending extended data sets instead.
-    if (IS_UNIFIED_TELEMETRY) {
-      // "deletion-request" pings are sent once even if the upload is disabled.
-      if (ping && isDeletionRequestPing(ping)) {
-        return true;
-      }
-      return Services.prefs.getBoolPref(
-        TelemetryUtils.Preferences.FhrUploadEnabled,
-        false
-      );
-    }
-
-    // Without unified Telemetry, the Telemetry enabled pref controls ping sending.
-    return Services.prefs.getBoolPref(PREF_TELEMETRY_ENABLED, false) === true;
+  sendingEnabled() {
+    return false;
   },
 
   /**
@@ -1631,16 +1297,16 @@ export var TelemetrySendImpl = {
    */
   promisePendingPingActivity() {
     this._log.trace("promisePendingPingActivity - Waiting for ping task");
-    let p = Array.from(this._pendingPingActivity, p =>
-      p.catch(ex => {
+    const pending = Array.from(this._pendingPingActivity, task =>
+      task.catch(ex => {
         this._log.error(
           "promisePendingPingActivity - ping activity had an error",
           ex
         );
       })
     );
-    p.push(SendScheduler.waitOnSendTask());
-    return Promise.all(p);
+    pending.push(SendScheduler.waitOnSendTask());
+    return Promise.all(pending);
   },
 
   async _persistCurrentPings() {
@@ -1676,47 +1342,9 @@ export var TelemetrySendImpl = {
     };
   },
 
-  runPingSender(pings, observer) {
-    if (AppConstants.platform === "android") {
-      throw Components.Exception("", Cr.NS_ERROR_NOT_IMPLEMENTED);
+  runPingSender(_pings, observer) {
+    if (observer) {
+      observer.observe(null, "process-failed", null);
     }
-
-    let suppressPingsender = Services.prefs.getBoolPref(
-      "toolkit.telemetry.testing.suppressPingsender",
-      false
-    );
-    if (suppressPingsender) {
-      this._log.trace("Silently skipping pingsender call in automation");
-      return;
-    }
-
-    // By default, invoke `pingsender[.exe] URL path ...`.
-    let exeName =
-      AppConstants.platform === "win" ? "pingsender.exe" : "pingsender";
-    let params = [];
-
-    if (lazy.NimbusFeatures.pingsender.getVariable("backgroundTaskEnabled")) {
-      // If using pingsender background task, invoke `firefox[.exe] --backgroundtask pingsender URL path ...`.
-      exeName =
-        AppConstants.MOZ_APP_NAME +
-        (AppConstants.platform === "win" ? ".exe" : "");
-      params = ["--backgroundtask", "pingsender"];
-    }
-
-    this._log.info(
-      `Invoking '${exeName}${params.length ? " " + params.join(" ") : ""} ...'`
-    );
-
-    let exe = Services.dirsvc.get("GreBinD", Ci.nsIFile);
-    exe.append(exeName);
-
-    params.push(...pings.flatMap(ping => [ping.url, ping.path]));
-    let process = Cc["@mozilla.org/process/util;1"].createInstance(
-      Ci.nsIProcess
-    );
-    process.init(exe);
-    process.startHidden = true;
-    process.noShell = true;
-    process.runAsync(params, params.length, observer);
   },
 };

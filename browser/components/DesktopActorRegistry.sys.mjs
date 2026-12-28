@@ -79,6 +79,17 @@ let JSPROCESSACTORS = {
  * available at https://source.firefox.dev/docs/dom/ipc/jsactors.html
  */
 let JSWINDOWACTORS = {
+  FlaricleDarkPage: {
+    child: {
+      esModuleURI: "resource:///actors/FlaricleDarkPageChild.sys.mjs",
+      events: { DOMContentLoaded: {}, pageshow: {}, pagehide: {} },
+    },
+    allFrames: true,
+    matches: ["http://*/*", "https://*/*"],
+    enablePreference: "browser.display.autoDarkenPages",
+    safeForUntrustedWebProcess: true,
+  },
+
   Megalist: {
     parent: {
       esModuleURI: "resource://gre/actors/MegalistParent.sys.mjs",

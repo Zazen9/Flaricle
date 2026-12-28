@@ -3,57 +3,25 @@
 
 "use strict";
 
-const { PingServer, decodeRequestPayload } = ChromeUtils.importESModule(
-  "resource://testing-common/GleanTestUtils.sys.mjs"
+const { HttpServer } = ChromeUtils.importESModule(
+  "resource://testing-common/httpd.sys.mjs"
 );
 
-add_setup(async () => {
-  // FOG needs a profile dir to put its data in.
+add_task(async function test_ohttp_transport_removed() {
   do_get_profile();
+  const server = new HttpServer();
+  const requests = [];
+  server.registerPrefixHandler("/", request => requests.push(request.path));
+  server.start(-1);
+  registerCleanupFunction(() => new Promise(resolve => server.stop(resolve)));
 
-  PingServer.start();
-
-  registerCleanupFunction(async () => {
-    await PingServer.stop();
-  });
-
+  Services.prefs.setBoolPref("datareporting.healthreport.uploadEnabled", true);
   Services.prefs.setIntPref(
     "telemetry.fog.test.localhost_port",
-    PingServer.port
+    server.identity.primaryPort
   );
-  // Port pref needs to be set before init, so let's reset to reinit.
-  Services.fog.testResetFOG();
-});
-
-add_task(async () => {
-  PingServer.clearRequests();
+  Services.fog.initializeFOG();
   GleanPings.testOhttpPing.submit();
-
-  let ping;
-  // We might get some health pings first, so skip those.
-  while (true) {
-    let request = await PingServer.promiseNextRequest();
-    if (request.path.includes("test-ohttp-ping")) {
-      ok(
-        request.hasHeader("X-Test-Request-Was-OHTTP"),
-        "The ping was uploaded over OHTTP."
-      );
-      equal(request.getHeader("X-Test-Request-Was-OHTTP"), "1");
-      equal(request.method, "POST");
-      equal(request.getHeader("Content-Encoding"), "gzip");
-      ping = await decodeRequestPayload(request);
-      break;
-    }
-  }
-
-  // Confirms the info sections were omitted.
-  ok(!("client_info" in ping), "No client_info allowed.");
-  ok(!("ping_info" in ping), "No ping_info allowed.");
-
-  // Confirms the ping was configured to require OHTTP upload.
-  deepEqual(
-    ping.metrics.string_list["glean.ping.uploader_capabilities"],
-    ["ohttp"],
-    "Must have required OHTTP uploader capability."
-  );
+  Services.fog.testShutdownFOG();
+  Assert.deepEqual(requests, [], "No relay configuration fetch or ping upload");
 });

@@ -38,6 +38,9 @@ support-files = [
 
 # DO NOT ADD MORE TESTS HERE. USE A TOPICAL DIRECTORY INSTEAD.
 
+["browser_flaricle_dark_page.js"]
+support-files = ["file_flaricle_dark_page.html"]
+
 ["browser_accesskeys.js"]
 # DO NOT ADD MORE TESTS HERE. USE A TOPICAL DIRECTORY INSTEAD.
 

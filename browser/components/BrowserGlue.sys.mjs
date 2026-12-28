@@ -414,6 +414,19 @@ BrowserGlue.prototype = {
   // runs on startup, before the first command line handler is invoked
   // (i.e. before the first window is opened)
   _beforeUIStartup: function BG__beforeUIStartup() {
+    // Set this only once so selecting Device can restore OS control across restarts.
+    if (
+      !Services.prefs.getBoolPref("browser.display.initialAppearanceSet", false)
+    ) {
+      if (
+        !Services.prefs.prefHasUserValue("ui.systemUsesDarkTheme") &&
+        !Services.prefs.prefIsLocked("ui.systemUsesDarkTheme")
+      ) {
+        Services.prefs.setIntPref("ui.systemUsesDarkTheme", 1);
+      }
+      Services.prefs.setBoolPref("browser.display.initialAppearanceSet", true);
+    }
+
     lazy.SessionStartup.init();
 
     // check if we're in safe mode
