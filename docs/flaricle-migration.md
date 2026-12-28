@@ -53,7 +53,7 @@ New Tab’s story and banner visibility check now lives in `observe-visible-card
 | Area | Current boundary | Next deliverable |
 | --- | --- | --- |
 | URL host parsing | Numeric suffix classification and complete IPv4 normalization run in Rust. | Replay URL tests and normalization benchmarks when integrating upstream changes. |
-| Startup and session restore | Candidate for the first user-visible performance improvement. | Profile startup with a restored session, then isolate the costliest deterministic computation that can run independently of DOM and extension events. |
+| Startup and session restore | Local headless Talos restore baseline recorded below. | Use the startup trace to identify main-thread work before choosing a port, then run paired comparisons with upstream. |
 | Privileged UI scripts | New Tab bundles its theme-picker visibility, notification matching, notification icon, anchor URL and screenshot helpers from TypeScript. | Profile screenshot-heavy New Tab loads. Standalone privileged module emission still needs its own packaging pilot. |
 | Site storage and sign-in | Policy documented and an embedded-provider partition baseline exists. | Extend tests to login completion and restart before integrating a short-lived grant. Check extension cookie access in the same scenarios. |
 | Media and memory | Candidates awaiting workload measurements. | Measure seek latency, dropped frames and retained memory before choosing a queue, buffer or cache to change. |
@@ -118,6 +118,14 @@ Use temporary installs for rapid API tests. Separately exercise a normally signe
 Use optimized upstream and fork builds with matched configuration, machine, thermal state, OS, driver, display, codec, profile snapshot, and extension set. Record raw samples and profiler traces. Interleave baseline and candidate runs. Start with 20 paired runs for timing, estimate variance, and increase samples before interpreting tail behavior. Report median, tail, absolute differences, and confidence intervals. Collect startup and RAM on low-memory hardware as well as on the development machine. Use local media and replayed pages to control network variation, then validate representative real journeys separately. [AWSY](https://firefox-source-docs.mozilla.org/performance/memory/awsy.html) · [Browsertime and MozPerftest](https://firefox-source-docs.mozilla.org/testing/perfdocs/developing.html)
 
 Set numerical release budgets after baseline repeatability is known, before evaluating the candidate. Require compatibility checks to pass and the confidence interval for each critical regression to stay within its agreed budget. Promote a performance optimization when the target metric improves beyond measurement noise and the other workloads stay within budget. A Rust port can earn its place through ownership or maintainability at performance parity. Give that decision its own rationale. A rewrite alone establishes no speed or memory gain.
+
+### Session restore baseline
+
+At `3bd590324626`, the optimized Linux ARM64 build took a median **692 ms** from process creation to the last restored tab in the Talos fixture. The nearest-rank 95th percentile was **703 ms** across 20 headless launches. Talos reported a suite score of 693 ms. These are local fork measurements. An upstream comparison and a visible-window measurement of the first usable tab are still open.
+
+Reproduce with `MOZ_HEADLESS=1 python3.12 mach talos-test -a sessionrestore --cycles 20`. Keep profiling in a separate run using `--cycles 1 --gecko-profile` and set `DISABLE_PROFILE_LAUNCH=1` to keep the viewer closed. During this run, Gecko rejected remote favicon loads from the fixture that lacked a loading principal. Preserve the fixture and profile settings for comparisons.
+
+Raw restore times in launch order (ms): 653, 595, 626, 694, 683, 642, 703, 710, 701, 695, 693, 696, 691, 688, 647, 701, 656, 697, 676, 696.
 
 ## Order of delivery
 
