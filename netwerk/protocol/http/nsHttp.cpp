@@ -33,13 +33,6 @@ namespace net {
 
 extern const char kProxyType_SOCKS[];
 
-// https://datatracker.ietf.org/doc/html/draft-ietf-webtrans-http3-15#section-4.4
-constexpr uint64_t kWebTransportErrorCodeStart = 0x52e4a40fa8db;
-// Covers the full unsigned long (0..2^32-1) streamErrorCode range: start +
-// 0xffffffff + floor(0xffffffff / 0x1e), per draft-ietf-webtrans-http3
-// section 4.4's error-code mapping.
-constexpr uint64_t kWebTransportErrorCodeEnd = 0x52e5ac983162;
-
 // find out how many atoms we have
 #define HTTP_ATOM(_name, _value) Unused_##_name,
 enum {
@@ -679,36 +672,23 @@ void CreatePushHashKey(const nsCString& scheme, const nsCString& hostHeader,
 }
 
 nsresult GetNSResultFromWebTransportError(uint8_t aErrorCode) {
-  return static_cast<nsresult>((uint32_t)NS_ERROR_WEBTRANSPORT_CODE_BASE +
-                               (uint32_t)aErrorCode);
+  return rust_net_webtransport_to_result(aErrorCode);
 }
 
 uint8_t GetWebTransportErrorFromNSResult(nsresult aResult) {
-  if (aResult < NS_ERROR_WEBTRANSPORT_CODE_BASE ||
-      aResult > NS_ERROR_WEBTRANSPORT_CODE_END) {
-    return 0;
-  }
-
-  return static_cast<uint8_t>((uint32_t)aResult -
-                              (uint32_t)NS_ERROR_WEBTRANSPORT_CODE_BASE);
+  return rust_net_result_to_webtransport(aResult);
 }
 
 uint64_t WebTransportErrorToHttp3Error(uint32_t aErrorCode) {
-  return kWebTransportErrorCodeStart + aErrorCode +
-         static_cast<uint64_t>(aErrorCode) / 0x1e;
+  return rust_net_webtransport_to_http3(aErrorCode);
 }
 
 Maybe<uint32_t> Http3ErrorToWebTransportError(uint64_t aErrorCode) {
-  // Outside the range reserved for WT_APPLICATION_ERROR, or one of the
-  // reserved (GREASE) codepoints inside it: not an application error code.
-  if (aErrorCode < kWebTransportErrorCodeStart ||
-      aErrorCode > kWebTransportErrorCodeEnd ||
-      (aErrorCode - 0x21) % 0x1f == 0) {
+  uint32_t code = 0;
+  if (!rust_net_http3_to_webtransport(aErrorCode, &code)) {
     return Nothing();
   }
-
-  uint64_t shifted = aErrorCode - kWebTransportErrorCodeStart;
-  return Some(static_cast<uint32_t>(shifted - shifted / 0x1f));
+  return Some(code);
 }
 
 ConnectionCloseReason ToCloseReason(nsresult aErrorCode) {

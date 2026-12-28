@@ -12,6 +12,7 @@ mod http_method;
 mod http_status;
 mod query_params;
 mod url_path;
+mod webtransport_error;
 
 use std::{
     fs::File,

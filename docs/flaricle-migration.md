@@ -118,6 +118,8 @@ Server-Timing headers and trailers use the Rust HTTP field parser to select each
 
 Alt-Svc now passes one alternative at a time from Rust to the Gecko mapping code. Rust selects the protocol, authority, and final case-sensitive `ma` parameter without building nested parameter arrays. Rust splits the decoded authority at the first colon and parses a digits-only port with checked arithmetic. An authority without a colon inherits the origin host and port. Rust returns the numeric lifetime directly, using a one-day default and retaining the platform’s legacy integer conversion for unusual values. Gecko checks port safety and protocol support and applies the lifetime to the mapping. Rust tests cover list boundaries, permissive authorities, empty ages, and the `clear` directive. Allocation and latency measurements are pending.
 
+WebTransport stream error conversion now uses Rust for the full 32-bit HTTP/3 application code range and the separate 8-bit Gecko error range. Callers retain the existing C++ entry points. Rust unit tests cover reserved wire codes, both range limits, and all 256 Gecko error values. The native `TestHttp3WebTransportSession.ErrorCodeMapping` test exercises the HTTP/3 adapter.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
