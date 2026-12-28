@@ -42,6 +42,19 @@ pub extern "C" fn rust_net_cached_header_line(block: &nsACString, start: u32) ->
     cached_line(&block[start as usize..])
 }
 
+/// Receives the canonical Gecko atom spelling, independent of the wire casing.
+#[no_mangle]
+pub extern "C" fn rust_net_can_update_cached_header(name: &nsACString) -> bool {
+    !matches!(
+        &name[..],
+        b"Connection" | b"Proxy-Connection" | b"Keep-Alive" | b"Proxy-Authenticate"
+        | b"Proxy-Authorization" | b"TE" | b"Trailer" | b"Transfer-Encoding" | b"Upgrade"
+        | b"Content-Location" | b"Content-MD5" | b"Etag"
+        // Preserve the cached representation, including when a 304 reports a zero length.
+        | b"Content-Encoding" | b"Content-Range" | b"Content-Type" | b"Content-Length"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

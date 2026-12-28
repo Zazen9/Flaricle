@@ -788,6 +788,33 @@ TEST(TestHttpResponseHead, ContentTypePreservedOn304)
   ASSERT_EQ(contentType200, contentTypeAfter304);
 }
 
+TEST(TestHttpResponseHead, RevalidationHeaderUpdates)
+{
+  nsHttpResponseHead cached, validation;
+  ASSERT_EQ(NS_OK, cached.ParseHeaderLine("Content-Length: 123"_ns));
+  ASSERT_EQ(NS_OK, cached.ParseHeaderLine("ETag: original"_ns));
+  ASSERT_EQ(NS_OK, cached.ParseHeaderLine("Cache-Control: public"_ns));
+  ASSERT_EQ(NS_OK, validation.ParseStatusLine("HTTP/1.1 304 Not Modified"_ns));
+  ASSERT_EQ(NS_OK, validation.ParseHeaderLine("content-length: 0"_ns));
+  ASSERT_EQ(NS_OK, validation.ParseHeaderLine("eTAG: replacement"_ns));
+  ASSERT_EQ(NS_OK, validation.ParseHeaderLine("Connection: close"_ns));
+  ASSERT_EQ(NS_OK, validation.ParseHeaderLine("cache-control: private"_ns));
+  ASSERT_EQ(NS_OK, validation.ParseHeaderLine("Vary: Accept"_ns));
+  ASSERT_EQ(NS_OK, validation.ParseHeaderLine("Vary: Cookie"_ns));
+
+  cached.UpdateHeaders(&validation);
+  nsCString value;
+  ASSERT_EQ(NS_OK, cached.GetHeader(nsHttp::Content_Length, value));
+  EXPECT_EQ(value, "123"_ns);
+  ASSERT_EQ(NS_OK, cached.GetHeader(nsHttp::ETag, value));
+  EXPECT_EQ(value, "original"_ns);
+  EXPECT_FALSE(cached.HasHeader(nsHttp::Connection));
+  EXPECT_TRUE(cached.Private());
+  EXPECT_FALSE(cached.Public());
+  ASSERT_EQ(NS_OK, cached.GetHeader(nsHttp::Vary, value));
+  EXPECT_EQ(value, "Accept, Cookie"_ns);
+}
+
 TEST(TestHttpResponseHead, ParseCachedHead)
 {
   nsAutoCString flattenedOriginal(

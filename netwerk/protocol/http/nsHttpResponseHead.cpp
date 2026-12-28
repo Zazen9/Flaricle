@@ -674,27 +674,17 @@ void nsHttpResponseHead::UpdateHeaders(nsHttpResponseHead* aOther) {
       continue;
     }
 
-    nsAutoCString val;
-    if (NS_FAILED(aOther->GetHeader(header, val))) {
+    const bool canUpdate = rust_net_can_update_cached_header(&header.val());
+    if (!canUpdate && !LOG4_ENABLED()) {
       continue;
     }
 
-    // Ignore any hop-by-hop headers...
-    if (header == nsHttp::Connection || header == nsHttp::Proxy_Connection ||
-        header == nsHttp::Keep_Alive || header == nsHttp::Proxy_Authenticate ||
-        header == nsHttp::Proxy_Authorization ||  // not a response header!
-        header == nsHttp::TE || header == nsHttp::Trailer ||
-        header == nsHttp::Transfer_Encoding || header == nsHttp::Upgrade ||
-        // Ignore any non-modifiable headers...
-        header == nsHttp::Content_Location || header == nsHttp::Content_MD5 ||
-        header == nsHttp::ETag ||
-        // Assume Cache-Control: "no-transform"
-        header == nsHttp::Content_Encoding || header == nsHttp::Content_Range ||
-        header == nsHttp::Content_Type ||
-        // Ignore wacky headers too...
-        // this one is for MS servers that send "Content-Length: 0"
-        // on 304 responses
-        header == nsHttp::Content_Length) {
+    nsAutoCString val;
+    if (NS_FAILED(aOther->mHeaders.GetHeader(header, val))) {
+      continue;
+    }
+
+    if (!canUpdate) {
       LOG(("ignoring response header [%s: %s]\n", header.get(),
            PromiseFlatCString(SanitizeHeaderValueForLog(header.val(), val))
                .get()));

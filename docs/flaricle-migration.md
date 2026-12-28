@@ -136,6 +136,8 @@ Rust assembles the merged value for repeated fields, preserving separate cookie 
 
 X-Content-Type-Options extraction reads the first original field directly and uses Rust to select and trim its first comma-delimited value. A second original line matters only when the first is empty. The native `FirstOriginalContentTypeOption` test covers presence, casing and repeated lines.
 
+Cached response updates use the Rust field policy before fetching a consolidated value. Gecko preserves the cached representation metadata, applies eligible updates under the response locks, and reparses changed cache directives. The native `RevalidationHeaderUpdates` test covers a 304 with conflicting metadata and repeated Vary lines.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
