@@ -42,6 +42,20 @@ pub extern "C" fn rust_net_cached_header_line(block: &nsACString, start: u32) ->
     cached_line(&block[start as usize..])
 }
 
+fn imf_fixdate(value: &[u8]) -> Option<u32> {
+    if value.len() != 29 || &value[3..5] != b", " || &value[25..] != b" GMT" {
+        return None;
+    }
+    let time = httpdate::parse_http_date(std::str::from_utf8(value).ok()?).ok()?;
+    let seconds = time.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(seconds as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_parse_imf_fixdate(value: &nsACString) -> i64 {
+    imf_fixdate(value).map_or(-1, i64::from)
+}
+
 /// Receives the canonical Gecko atom spelling, independent of the wire casing.
 #[no_mangle]
 pub extern "C" fn rust_net_can_update_cached_header(name: &nsACString) -> bool {
@@ -58,6 +72,21 @@ pub extern "C" fn rust_net_can_update_cached_header(name: &nsACString) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_http_dates() {
+        assert_eq!(imf_fixdate(b"Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
+        assert_eq!(
+            imf_fixdate(b"Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784111777)
+        );
+        assert_eq!(
+            imf_fixdate(b"Tue, 29 Feb 2000 00:00:00 GMT"),
+            Some(951782400)
+        );
+        assert_eq!(imf_fixdate(b"Sunday, 06-Nov-94 08:49:37 GMT"), None);
+        assert_eq!(imf_fixdate(b"Sun, 31 Feb 2000 00:00:00 GMT"), None);
+    }
 
     #[test]
     fn metadata_boundaries() {

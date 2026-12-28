@@ -788,6 +788,42 @@ TEST(TestHttpResponseHead, ContentTypePreservedOn304)
   ASSERT_EQ(contentType200, contentTypeAfter304);
 }
 
+TEST(TestHttpResponseHead, LastModifiedDateFormats)
+{
+  for (const auto& line : {"Last-Modified: Sun, 06 Nov 1994 08:49:37 GMT"_ns,
+                           "Last-Modified: Sunday, 06-Nov-94 08:49:37 GMT"_ns,
+                           "Last-Modified: Sun Nov  6 08:49:37 1994"_ns}) {
+    nsHttpResponseHead head;
+    ASSERT_EQ(NS_OK, head.ParseHeaderLine(line));
+    uint32_t value = 0;
+    ASSERT_EQ(NS_OK, head.GetLastModifiedValue(&value));
+    EXPECT_EQ(784111777u, value);
+  }
+  nsHttpResponseHead head;
+  uint32_t value = 123;
+  EXPECT_EQ(NS_ERROR_NOT_AVAILABLE, head.GetLastModifiedValue(&value));
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Last-Modified: unknown"_ns));
+  EXPECT_EQ(NS_ERROR_NOT_AVAILABLE, head.GetLastModifiedValue(&value));
+  EXPECT_EQ(123u, value);
+}
+
+TEST(TestHttpResponseHead, ExpiresDateFallback)
+{
+  for (const auto& line :
+       {"Expires: unknown"_ns, "Expires: Wed, 31 Dec 1969 23:59:59 GMT"_ns}) {
+    nsHttpResponseHead head;
+    ASSERT_EQ(NS_OK, head.ParseStatusLine("HTTP/1.1 410 Gone"_ns));
+    ASSERT_EQ(NS_OK,
+              head.ParseHeaderLine("Date: Thu, 01 Jan 1970 00:00:00 GMT"_ns));
+    uint32_t lifetime = 0;
+    ASSERT_EQ(NS_OK, head.ComputeFreshnessLifetime(&lifetime));
+    EXPECT_EQ(UINT32_MAX, lifetime);
+    ASSERT_EQ(NS_OK, head.ParseHeaderLine(line));
+    ASSERT_EQ(NS_OK, head.ComputeFreshnessLifetime(&lifetime));
+    EXPECT_EQ(0u, lifetime);
+  }
+}
+
 TEST(TestHttpResponseHead, RevalidationHeaderUpdates)
 {
   nsHttpResponseHead cached, validation;

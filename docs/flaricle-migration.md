@@ -138,6 +138,8 @@ X-Content-Type-Options extraction reads the first original field directly and us
 
 Cached response updates use the Rust field policy before fetching a consolidated value. Gecko preserves the cached representation metadata, applies eligible updates under the response locks, and reparses changed cache directives. The native `RevalidationHeaderUpdates` test covers a 304 with conflicting metadata and repeated Vary lines.
 
+Date, Last-Modified and Expires share a parser for canonical HTTP dates backed by the vendored Rust `httpdate` crate. Noncanonical values go through the existing NSPR parser for compatibility. Rust unit cases cover epoch and leap-day conversion. The native `LastModifiedDateFormats` case exercises all three HTTP date formats and failure output.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

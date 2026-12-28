@@ -729,14 +729,22 @@ void nsHttpResponseHead::Reset() {
 
 nsresult nsHttpResponseHead::ParseDateHeader(const nsHttpAtom& header,
                                              uint32_t* result) const {
-  const char* val = mHeaders.PeekHeader(header);
-  if (!val) return NS_ERROR_NOT_AVAILABLE;
+  nsCString value;
+  if (NS_FAILED(mHeaders.GetHeader(header, value)))
+    return NS_ERROR_NOT_AVAILABLE;
+  const int64_t seconds = rust_net_parse_imf_fixdate(&value);
+  if (seconds >= 0) {
+    *result = static_cast<uint32_t>(seconds);
+    return NS_OK;
+  }
 
   PRTime time;
-  PRStatus st = PR_ParseTimeString(val, true, &time);
-  if (st != PR_SUCCESS) return NS_ERROR_NOT_AVAILABLE;
-
-  *result = PRTimeToSeconds(time);
+  if (PR_ParseTimeString(value.get(), true, &time) != PR_SUCCESS) {
+    if (header != nsHttp::Expires) return NS_ERROR_NOT_AVAILABLE;
+    // An invalid Expires value represents a time in the past.
+    time = 0;
+  }
+  *result = header == nsHttp::Expires && time < 0 ? 0 : PRTimeToSeconds(time);
   return NS_OK;
 }
 
@@ -780,24 +788,7 @@ nsresult nsHttpResponseHead::GetExpiresValue(uint32_t* result) {
 }
 
 nsresult nsHttpResponseHead::GetExpiresValue_locked(uint32_t* result) const {
-  const char* val = mHeaders.PeekHeader(nsHttp::Expires);
-  if (!val) return NS_ERROR_NOT_AVAILABLE;
-
-  PRTime time;
-  PRStatus st = PR_ParseTimeString(val, true, &time);
-  if (st != PR_SUCCESS) {
-    // parsing failed... RFC 2616 section 14.21 says we should treat this
-    // as an expiration time in the past.
-    *result = 0;
-    return NS_OK;
-  }
-
-  if (time < 0) {
-    *result = 0;
-  } else {
-    *result = PRTimeToSeconds(time);
-  }
-  return NS_OK;
+  return ParseDateHeader(nsHttp::Expires, result);
 }
 
 nsresult nsHttpResponseHead::GetLastModifiedValue(uint32_t* result) {
