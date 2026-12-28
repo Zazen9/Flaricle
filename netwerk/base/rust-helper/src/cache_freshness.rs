@@ -56,9 +56,85 @@ pub extern "C" fn rust_net_cache_stale_window(
     expiration != 0 && window.is_some_and(|&seconds| now <= expiration.saturating_add(seconds))
 }
 
+#[no_mangle]
+pub extern "C" fn rust_net_response_no_cache(
+    no_cache: bool,
+    pragma: bool,
+    immutable: bool,
+) -> bool {
+    // Honor legacy Pragma alongside Cache-Control for compatibility (bug 1937766).
+    // Immutable suppresses only the Pragma fallback.
+    no_cache || (pragma && !immutable)
+}
+
+#[repr(C)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum ResponseValidation {
+    UncacheableStatus,
+    NoCache,
+    NoStore,
+    CheckExpiration,
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_response_validation(
+    status: u16,
+    no_cache: bool,
+    pragma: bool,
+    immutable: bool,
+    no_store: bool,
+) -> ResponseValidation {
+    // Keep the supported statuses in sync with nsHttpChannel::ContinueProcessResponse3.
+    match status {
+        200 | 203 | 204 | 206 | 300..=304 | 307 | 308 | 410 => {
+            if rust_net_response_no_cache(no_cache, pragma, immutable) {
+                ResponseValidation::NoCache
+            } else if no_store {
+                ResponseValidation::NoStore
+            } else {
+                ResponseValidation::CheckExpiration
+            }
+        }
+        _ => ResponseValidation::UncacheableStatus,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pragma_and_immutable() {
+        assert!(rust_net_response_no_cache(false, true, false));
+        assert!(!rust_net_response_no_cache(false, true, true));
+        assert!(rust_net_response_no_cache(true, true, true));
+        assert!(!rust_net_response_no_cache(false, false, false));
+    }
+
+    #[test]
+    fn response_validation_precedence() {
+        use ResponseValidation::*;
+        for status in [200, 203, 204, 206, 300, 301, 302, 303, 304, 307, 308, 410] {
+            assert_eq!(
+                rust_net_response_validation(status, false, false, false, false),
+                CheckExpiration
+            );
+            assert_eq!(
+                rust_net_response_validation(status, false, false, false, true),
+                NoStore
+            );
+            assert_eq!(
+                rust_net_response_validation(status, true, false, false, true),
+                NoCache
+            );
+        }
+        for status in [0, 201, 205, 305, 306, 309, 404, 500, u16::MAX] {
+            assert_eq!(
+                rust_net_response_validation(status, false, false, false, false),
+                UncacheableStatus
+            );
+        }
+    }
 
     #[test]
     fn apparent_age_and_residence() {

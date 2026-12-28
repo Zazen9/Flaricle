@@ -102,6 +102,8 @@ Separate Content-Length header lines use a borrowed Rust comparison that preserv
 
 HTTP request heads, response heads and trailer handlers share a Rust field-line parser. It returns byte ranges into the input. Gecko resolves the header atom and copies the requested outputs after parsing succeeds. Unit tests cover name syntax, empty values, horizontal whitespace and preservation of arbitrary value bytes for caller-specific validation.
 
+Rust classifies response status and cache directives for mandatory revalidation. Gecko reads the expiration headers only when the classifier requests them. The native `MandatoryCacheValidation` test covers status changes and max-age precedence over Expires.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

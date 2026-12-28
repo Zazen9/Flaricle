@@ -154,6 +154,12 @@ bool nsHttpResponseHead::NoStore() {
   return mCacheControlNoStore;
 }
 
+bool nsHttpResponseHead::NoCache_locked() const {
+  MOZ_ASSERT_IF(mCacheControlNoCache, mHasCacheControl);
+  return rust_net_response_no_cache(mCacheControlNoCache, mPragmaNoCache,
+                                    mCacheControlImmutable);
+}
+
 bool nsHttpResponseHead::NoCache() {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
   return NoCache_locked();
@@ -613,55 +619,22 @@ bool nsHttpResponseHead::MustValidate() {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
   LOG(("nsHttpResponseHead::MustValidate ??\n"));
 
-  // Some response codes are cacheable, but the rest are not. This switch should
-  // stay in sync with the list in nsHttpChannel::ContinueProcessResponse3
-  switch (mStatus) {
-      // Success codes
-    case 200:
-    case 203:
-    case 204:
-    case 206:
-      // Cacheable redirects
-    case 300:
-    case 301:
-    case 302:
-    case 303:
-    case 304:
-    case 307:
-    case 308:
-      // Gone forever
-    case 410:
-      break;
-      // Uncacheable redirects
-    case 305:
-      // Other known errors
-    case 401:
-    case 407:
-    case 412:
-    case 416:
-    case 425:
-    case 429:
-    default:  // revalidate unknown error pages
+  switch (rust_net_response_validation(mStatus, mCacheControlNoCache,
+                                       mPragmaNoCache, mCacheControlImmutable,
+                                       mCacheControlNoStore)) {
+    case ResponseValidation::UncacheableStatus:
       LOG(("Must validate since response is an uncacheable error page\n"));
       return true;
+    case ResponseValidation::NoCache:
+      LOG(("Must validate since response contains 'no-cache' header\n"));
+      return true;
+    case ResponseValidation::NoStore:
+      // Gecko can retain no-store responses for Save As and View Source.
+      LOG(("Must validate since response contains 'no-store' header\n"));
+      return true;
+    case ResponseValidation::CheckExpiration:
+      break;
   }
-
-  // The no-cache response header indicates that we must validate this
-  // cached response before reusing.
-  if (NoCache_locked()) {
-    LOG(("Must validate since response contains 'no-cache' header\n"));
-    return true;
-  }
-
-  // Likewise, if the response is no-store, then we must validate this
-  // cached response before reusing.  NOTE: it may seem odd that a no-store
-  // response may be cached, but indeed all responses are cached in order
-  // to support File->SaveAs, View->PageSource, and other browser features.
-  if (mCacheControlNoStore) {
-    LOG(("Must validate since response contains 'no-store' header\n"));
-    return true;
-  }
-
   // Compare the Expires header to the Date header.  If the server sent an
   // Expires header with a timestamp in the past, then we must validate this
   // cached response before reusing.

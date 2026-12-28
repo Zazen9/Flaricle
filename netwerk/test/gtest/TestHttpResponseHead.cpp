@@ -42,6 +42,22 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
   }
 }
 
+TEST(TestHttpResponseHead, MandatoryCacheValidation)
+{
+  nsHttpResponseHead head;
+  ASSERT_EQ(NS_OK, head.ParseStatusLine("HTTP/1.1 410 Gone"_ns));
+  EXPECT_FALSE(head.MustValidate());
+  ASSERT_EQ(NS_OK,
+            head.ParseHeaderLine("Date: Mon, 20 May 2024 12:00:00 GMT"_ns));
+  ASSERT_EQ(NS_OK,
+            head.ParseHeaderLine("Expires: Mon, 20 May 2024 11:00:00 GMT"_ns));
+  EXPECT_TRUE(head.MustValidate());
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Cache-Control: max-age=60"_ns));
+  EXPECT_FALSE(head.MustValidate());
+  ASSERT_EQ(NS_OK, head.ParseStatusLine("HTTP/1.1 404 Missing"_ns));
+  EXPECT_TRUE(head.MustValidate());
+}
+
 TEST(TestHttpResponseHead, ParseHeaderLineOutputContract)
 {
   nsAutoCString name, value;
