@@ -27,7 +27,12 @@ add_task(async function test_dark_page_paint() {
         ctx.drawImage(image, 0, 0);
         image.close();
 
-        const foreground = ctx.getImageData(10, 10, 1, 1).data[0];
+        // Sampling the glyph area tolerates platform differences in font rasterization.
+        const glyph = ctx.getImageData(0, 0, 40, 40).data;
+        let foreground = 0;
+        for (let i = 0; i < glyph.length; i += 4) {
+          foreground = Math.max(foreground, glyph[i]);
+        }
         const background = ctx.getImageData(70, 10, 1, 1).data[0];
         return Math.abs(foreground - ink) <= 3 &&
           Math.abs(background - paper) <= 3
