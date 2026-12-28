@@ -5,7 +5,6 @@
 import React, { useState } from "react";
 import { SafeAnchor } from "../SafeAnchor/SafeAnchor";
 import { ImpressionStats } from "../../DiscoveryStreamImpressionStats/ImpressionStats";
-import { actionCreators as ac } from "common/Actions.mjs";
 import { AdBannerContextMenu } from "../AdBannerContextMenu/AdBannerContextMenu";
 import { PromoCard } from "../PromoCard/PromoCard.jsx";
 
@@ -60,29 +59,6 @@ export const AdBanner = ({ spoc, dispatch, row, type, prefs }) => {
 
   const { width: imgWidth, height: imgHeight } = getDimensions(spoc.format);
 
-  const onLinkClick = () => {
-    dispatch(
-      ac.DiscoveryStreamUserEvent({
-        event: "CLICK",
-        source: type.toUpperCase(),
-        // Banner ads don't have a position, but a row number
-        action_position: parseInt(row, 10),
-        value: {
-          card_type: "spoc",
-          tile_id: spoc.id,
-          ...(spoc.shim?.click ? { shim: spoc.shim.click } : {}),
-          format: spoc.format,
-          ...(sectionsEnabled
-            ? {
-                section: spoc.format,
-                section_position: parseInt(row, 10),
-              }
-            : {}),
-        },
-      })
-    );
-  };
-
   const toggleActive = active => {
     setMenuActive(active);
   };
@@ -115,29 +91,10 @@ export const AdBanner = ({ spoc, dispatch, row, type, prefs }) => {
           className="ad-banner-link"
           url={spoc.url}
           title={spoc.title || spoc.sponsor || spoc.alt_text}
-          onLinkClick={onLinkClick}
           dispatch={dispatch}
           isSponsored={true}
         >
-          <ImpressionStats
-            flightId={spoc.flight_id}
-            rows={[
-              {
-                id: spoc.id,
-                card_type: "spoc",
-                pos: row,
-                recommended_at: spoc.recommended_at,
-                received_rank: spoc.received_rank,
-                format: spoc.format,
-                // A banner row is ad-only inventory.
-                is_ad_eligible_position: true,
-                ...(spoc.shim?.impression
-                  ? { shim: spoc.shim.impression }
-                  : {}),
-              },
-            ]}
-            dispatch={dispatch}
-          />
+          <ImpressionStats flightId={spoc.flight_id} dispatch={dispatch} />
           <div className="ad-banner-content">
             <img
               src={rawImageSrc}

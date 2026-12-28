@@ -5,7 +5,7 @@
 import { fireEvent, render } from "@testing-library/react";
 import { WrapWithProvider } from "test/jest/test-utils";
 import { AdBanner } from "content-src/components/DiscoveryStreamComponents/AdBanner/AdBanner";
-import { actionCreators as ac } from "common/Actions.mjs";
+import { actionTypes as at } from "common/Actions.mjs";
 import React from "react";
 
 const DEFAULT_PROPS = {
@@ -124,23 +124,14 @@ describe("Discovery Stream <AdBanner>", () => {
     expect(link).toHaveAttribute("data-is-sponsored-link", "true");
   });
 
-  it("should call onLinkClick when banner is clicked", () => {
+  it("opens the banner destination without a click report", () => {
     const link = wrapper.container.querySelector("a.ad-banner-link");
     fireEvent.click(link);
-    expect(dispatch).toHaveBeenCalledTimes(3);
-    expect(dispatch.mock.calls[2][0]).toEqual(
-      ac.DiscoveryStreamUserEvent({
-        event: "CLICK",
-        source: "FOO",
-        // Banner ads don't have a position, but a row number
-        action_position: DEFAULT_PROPS.row,
-        value: {
-          card_type: "spoc",
-          tile_id: DEFAULT_PROPS.spoc.id,
-          format: DEFAULT_PROPS.spoc.format,
-        },
-      })
-    );
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0]).toMatchObject({
+      type: at.OPEN_LINK,
+      data: { url: link.href, is_sponsored: true },
+    });
   });
 
   it("should set proper ohttp src if ohttp, contextual, inferred, and sections are true", () => {

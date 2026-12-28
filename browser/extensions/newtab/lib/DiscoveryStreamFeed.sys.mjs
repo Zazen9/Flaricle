@@ -2992,13 +2992,9 @@ export class DiscoveryStreamFeed {
         // When the config pref changes, load or unload data as needed.
         await this.onPrefChange();
         break;
-      case at.DISCOVERY_STREAM_IMPRESSION_STATS:
-        if (
-          action.data.tiles &&
-          action.data.tiles[0] &&
-          action.data.tiles[0].id
-        ) {
-          this.recordTopRecImpression(action.data.tiles[0].id);
+      case at.DISCOVERY_STREAM_STORY_SEEN:
+        if (action.data?.storyId) {
+          await this.recordTopRecImpression(action.data.storyId);
         }
         break;
       case at.DISCOVERY_STREAM_SPOC_IMPRESSION:

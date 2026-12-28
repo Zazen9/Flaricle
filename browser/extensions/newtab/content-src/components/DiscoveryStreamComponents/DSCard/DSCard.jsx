@@ -587,41 +587,8 @@ export class _DSCard extends React.PureComponent {
           <ImpressionStats
             isActive={this.props.isActive !== false}
             flightId={this.props.flightId}
-            rows={[
-              {
-                id: this.props.id,
-                pos: this.props.pos,
-                ...(this.props.shim && this.props.shim.impression
-                  ? { shim: this.props.shim.impression }
-                  : {}),
-                corpus_item_id: this.props.corpus_item_id,
-                scheduled_corpus_item_id: this.props.scheduled_corpus_item_id,
-                recommended_at: this.props.recommended_at,
-                received_rank: this.props.received_rank,
-                variant_id: this.props.variant_id,
-                source_section_id: this.props.source_section_id,
-                topic: this.props.topic,
-                features: this.props.features,
-                ...(format ? { format } : {}),
-                is_ad_eligible_position: this.props.is_ad_eligible_position,
-                category: this.props.category,
-                attribution: this.props.attribution,
-                ...(this.props.section
-                  ? {
-                      section: this.props.section,
-                      section_position: this.props.sectionPosition,
-                      is_section_followed: this.props.sectionFollowed,
-                      layout_name: this.props.sectionLayoutName,
-                    }
-                  : {}),
-                ...(!format && this.props.section
-                  ? // Note: sectionsCardsClassName is passed to ImpressionStats.jsx in order to calculate format
-                    { class_names: sectionsCardsClassName }
-                  : {}),
-              },
-            ]}
+            storyId={this.props.id}
             dispatch={this.props.dispatch}
-            source={this.props.type}
           />
 
           {ctaButtonVariant === "variant-b" && (

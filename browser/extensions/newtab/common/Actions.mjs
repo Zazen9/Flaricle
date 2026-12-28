@@ -73,7 +73,6 @@ for (const type of [
   "DISCOVERY_STREAM_LAYOUT_RESET",
   "DISCOVERY_STREAM_LAYOUT_UPDATE",
   "DISCOVERY_STREAM_LINK_BLOCKED",
-  "DISCOVERY_STREAM_LOADED_CONTENT",
   "DISCOVERY_STREAM_PREFS_SETUP",
   "DISCOVERY_STREAM_RETRY_FEED",
   "DISCOVERY_STREAM_SPOCS_CAPS",
@@ -86,6 +85,7 @@ for (const type of [
   "DISCOVERY_STREAM_SPOC_BLOCKED",
   "DISCOVERY_STREAM_SPOC_IMPRESSION",
   "DISCOVERY_STREAM_SPOC_PLACEHOLDER_DURATION",
+  "DISCOVERY_STREAM_STORY_SEEN",
   "DISCOVERY_STREAM_TOPICS_LOADING",
   "DISCOVERY_STREAM_USER_EVENT",
   "DOWNLOAD_CHANGED",
@@ -468,24 +468,6 @@ function DiscoveryStreamImpressionStats(
   return importContext === UI_CODE ? AlsoToMain(action) : action;
 }
 
-/**
- * DiscoveryStreamLoadedContent - A telemetry ping indicating a content gets loaded in Discovery Stream.
- *
- * @param  {object} data Fields to include in the ping
- * @param  {number} importContext (For testing) Override the import context for testing.
- * #return {object} An action. For UI code, a AlsoToMain action.
- */
-function DiscoveryStreamLoadedContent(
-  data,
-  importContext = globalImportContext
-) {
-  const action = {
-    type: actionTypes.DISCOVERY_STREAM_LOADED_CONTENT,
-    data,
-  };
-  return importContext === UI_CODE ? AlsoToMain(action) : action;
-}
-
 function SetPref(prefName, value, importContext = globalImportContext) {
   const action = {
     type: actionTypes.SET_PREF,
@@ -527,7 +509,6 @@ export const actionCreators = {
   SetMultiplePrefs,
   WebExtEvent,
   DiscoveryStreamImpressionStats,
-  DiscoveryStreamLoadedContent,
 };
 
 // These are helpers to test for certain kinds of actions

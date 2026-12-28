@@ -2912,12 +2912,12 @@ describe("DiscoveryStreamFeed", () => {
     });
   });
 
-  describe("#onAction: DISCOVERY_STREAM_IMPRESSION_STATS", () => {
-    it("should call recordTopRecImpressions from DISCOVERY_STREAM_IMPRESSION_STATS", async () => {
+  describe("#onAction: DISCOVERY_STREAM_STORY_SEEN", () => {
+    it("should call recordTopRecImpressions from DISCOVERY_STREAM_STORY_SEEN", async () => {
       jest.spyOn(feed, "recordTopRecImpression").mockImplementation(() => {});
       await feed.onAction({
-        type: at.DISCOVERY_STREAM_IMPRESSION_STATS,
-        data: { tiles: [{ id: "seen" }] },
+        type: at.DISCOVERY_STREAM_STORY_SEEN,
+        data: { storyId: "seen" },
       });
 
       expect(feed.recordTopRecImpression).toHaveBeenCalledWith("seen");

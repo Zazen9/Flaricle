@@ -3,21 +3,9 @@
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import React from "react";
-import { actionCreators as ac } from "common/Actions.mjs";
 import { SafeAnchor } from "../SafeAnchor/SafeAnchor";
-import { ImpressionStats } from "../../DiscoveryStreamImpressionStats/ImpressionStats";
-import { connect } from "react-redux";
 
-export function _TopicsWidget(props) {
-  const { id, source, position, DiscoveryStream, dispatch } = props;
-
-  const { utmCampaign, utmContent, utmSource } = DiscoveryStream.experimentData;
-
-  let queryParams = `?utm_source=${utmSource}`;
-  if (utmCampaign && utmContent) {
-    queryParams += `&utm_content=${utmContent}&utm_campaign=${utmCampaign}`;
-  }
-
+export function TopicsWidget({ dispatch }) {
   const topics = [
     { label: "Technology", name: "technology" },
     { label: "Science", name: "science" },
@@ -30,57 +18,19 @@ export function _TopicsWidget(props) {
     {
       label: "Must-Reads",
       name: "must-reads",
-      url: `https://getpocket.com/collections${queryParams}`,
+      url: "https://getpocket.com/collections",
     },
   ];
 
-  function onLinkClick(topic, positionInCard) {
-    if (dispatch) {
-      dispatch(
-        ac.DiscoveryStreamUserEvent({
-          event: "CLICK",
-          source,
-          action_position: position,
-          value: {
-            card_type: "topics_widget",
-            topic,
-            ...(positionInCard || positionInCard === 0
-              ? { position_in_card: positionInCard }
-              : {}),
-            section_position: position,
-          },
-        })
-      );
-      dispatch(
-        ac.ImpressionStats({
-          source,
-          click: 0,
-          window_inner_width: props.windowObj.innerWidth,
-          window_inner_height: props.windowObj.innerHeight,
-          tiles: [
-            {
-              id,
-              pos: position,
-            },
-          ],
-        })
-      );
-    }
-  }
-
-  function mapTopicItem(topic, index) {
+  function mapTopicItem(topic) {
     return (
       <li
         key={topic.name}
         className={topic.overflow ? "ds-topics-widget-list-overflow-item" : ""}
       >
         <SafeAnchor
-          url={
-            topic.url ||
-            `https://getpocket.com/explore/${topic.name}${queryParams}`
-          }
+          url={topic.url || `https://getpocket.com/explore/${topic.name}`}
           dispatch={dispatch}
-          onLinkClick={() => onLinkClick(topic.name, index)}
         >
           {topic.label}
         </SafeAnchor>
@@ -97,30 +47,11 @@ export function _TopicsWidget(props) {
       </div>
       <SafeAnchor
         className="ds-topics-widget-button button primary"
-        url={`https://getpocket.com/${queryParams}`}
+        url="https://getpocket.com/"
         dispatch={dispatch}
-        onLinkClick={() => onLinkClick("more-topics")}
       >
         More Topics
       </SafeAnchor>
-      <ImpressionStats
-        dispatch={dispatch}
-        rows={[
-          {
-            id,
-            pos: position,
-          },
-        ]}
-        source={source}
-      />
     </div>
   );
 }
-
-_TopicsWidget.defaultProps = {
-  windowObj: window, // Added to support unit tests
-};
-
-export const TopicsWidget = connect(state => ({
-  DiscoveryStream: state.DiscoveryStream,
-}))(_TopicsWidget);

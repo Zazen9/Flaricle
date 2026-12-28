@@ -20,9 +20,6 @@ const PREF_BILLBOARD_ENABLED = "newtabAdSize.billboard";
 const PREF_BILLBOARD_POSITION = "newtabAdSize.billboard.position";
 const PREF_LEADERBOARD_ENABLED = "newtabAdSize.leaderboard";
 const PREF_LEADERBOARD_POSITION = "newtabAdSize.leaderboard.position";
-const WIDGET_IDS = {
-  TOPICS: 1,
-};
 
 export function DSSubHeader({ children }) {
   return (
@@ -203,7 +200,6 @@ export class _CardGrid extends React.PureComponent {
 
     if (widgets?.positions?.length && widgets?.data?.length) {
       let positionIndex = 0;
-      const source = "CARDGRID_WIDGET";
 
       for (const widget of widgets.data) {
         let widgetComponent = null;
@@ -216,14 +212,7 @@ export class _CardGrid extends React.PureComponent {
 
         switch (widget?.type) {
           case "TopicsWidget":
-            widgetComponent = (
-              <TopicsWidget
-                position={position.index}
-                dispatch={this.props.dispatch}
-                source={source}
-                id={WIDGET_IDS.TOPICS}
-              />
-            );
+            widgetComponent = <TopicsWidget dispatch={this.props.dispatch} />;
             break;
         }
 
