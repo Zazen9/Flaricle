@@ -338,6 +338,34 @@ fn is_url_tab_or_newline(byte: u8) -> bool {
     matches!(byte, b'\r' | b'\n' | b'\t')
 }
 
+#[no_mangle]
+pub extern "C" fn rust_net_filter_uri_string(input: &nsACString, result: &mut nsACString) {
+    let start = input.iter().position(|&b| b > b' ').unwrap_or(input.len());
+    let tail = &input[start..];
+    let end = tail.iter().rposition(|&b| b > b' ').map_or(0, |i| i + 1);
+    let trimmed = &tail[..end];
+    let Some(mut write) = trimmed.iter().position(|&b| is_url_tab_or_newline(b)) else {
+        if trimmed.len() == input.len() {
+            result.assign(input);
+        } else {
+            result.assign(trimmed);
+        }
+        return;
+    };
+
+    result.assign(trimmed);
+    let bytes = result.to_mut();
+    for read in write + 1..bytes.len() {
+        let byte = bytes[read];
+        if !is_url_tab_or_newline(byte) {
+            bytes[write] = byte;
+            write += 1;
+        }
+    }
+    // The compacted prefix is initialized and fits in the original nsCString.
+    unsafe { result.set_length(write as u32) };
+}
+
 // Return the original scheme bytes and the suffix after the colon. Leading C0
 // and space are discarded; within the scheme only tab, CR and LF are ignored.
 fn split_url_scheme(uri: &[u8]) -> Option<(&[u8], &[u8])> {

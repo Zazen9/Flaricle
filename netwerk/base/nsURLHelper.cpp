@@ -378,40 +378,11 @@ bool net_IsAbsoluteURL(const nsACString& uri) {
 }
 
 void net_FilterURIString(const nsACString& input, nsACString& result) {
-  result.Truncate();
-
-  const char* start = input.BeginReading();
-  const char* end = input.EndReading();
-
-  // Single-pass scan:
-  //   - find the first byte > 0x20 (leading-trim boundary)
-  //   - track the last byte > 0x20 (trailing-trim boundary)
-  //   - detect embedded CR/LF/Tab anywhere in the trimmed range
-  const char* newStart = start;
-  while (newStart != end && static_cast<uint8_t>(*newStart) <= 0x20) {
-    ++newStart;
-  }
-  const char* newEnd = newStart;
-  bool needsStrip = false;
-  for (const char* p = newStart; p != end; ++p) {
-    char c = *p;
-    if (static_cast<uint8_t>(c) > 0x20) {
-      newEnd = p + 1;
-    } else if (c == '\t' || c == '\n' || c == '\r') {
-      needsStrip = true;
-    }
-  }
-
-  // Fast path: no trim and nothing to strip -> share the buffer.
-  if (newStart == start && newEnd == end && !needsStrip) {
-    result = input;
+  if (&input == &result) {
+    result.Truncate();
     return;
   }
-
-  result.Assign(Substring(newStart, newEnd));
-  if (needsStrip) {
-    result.StripTaggedASCII(ASCIIMask::MaskCRLFTab());
-  }
+  mozilla::net::rust_net_filter_uri_string(&input, &result);
 }
 
 nsresult net_FilterAndEscapeURI(const nsACString& aInput, uint32_t aFlags,

@@ -79,6 +79,52 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, FilterURIString)
+{
+  nsCString result("previous"_ns);
+  net_FilterURIString("\0\x1f a \0\v\f\x1f\t\r\nb\xff \r"_ns, result);
+  EXPECT_EQ("a \0\v\f\037b\xff"_ns, result);
+  net_FilterURIString("\0\t\n "_ns, result);
+  EXPECT_TRUE(result.IsEmpty());
+
+  nsCString clean;
+  clean.AppendLiteral("https://example.org/file?query=unmodified");
+  net_FilterURIString(clean, result);
+  EXPECT_EQ(clean, result);
+  EXPECT_EQ(clean.BeginReading(), result.BeginReading());
+
+  net_FilterURIString(result, result);
+  EXPECT_TRUE(result.IsEmpty());
+}
+
+TEST(TestStandardURL, FilterURIByteValues)
+{
+  for (unsigned byte = 0; byte < 256; ++byte) {
+    nsCString input;
+    input.Append(char(byte));
+    input.Append('x');
+    input.Append(char(byte));
+    input.Append('y');
+    input.Append(char(byte));
+
+    nsAutoCString expected;
+    if (byte > 0x20) {
+      expected.Assign(input);
+    } else {
+      expected.Append('x');
+      if (byte != '\r' && byte != '\n' && byte != '\t') {
+        expected.Append(char(byte));
+      }
+      expected.Append('y');
+    }
+    nsCString result(input);
+    net_FilterURIString(input, result);
+    EXPECT_EQ(expected, result) << byte;
+    EXPECT_EQ(5u, input.Length()) << byte;
+    EXPECT_EQ(char(byte), input[2]) << byte;
+  }
+}
+
 TEST(TestStandardURL, ExtractScheme)
 {
   nsAutoCString scheme;
