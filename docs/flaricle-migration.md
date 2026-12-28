@@ -128,6 +128,8 @@ Rust also writes the Alt-Svc mapping record. Its field order, integer widths, bo
 
 Rust now reads the mapping record as well. It applies each delimiter-terminated field, retains constructor defaults for missing fields, and reports whether Gecko should rebuild the cache key. Tests cover a historical top-window URL containing colons, truncation, trailing fields, and the signed decimal behavior inherited from Gecko.
 
+Request, response, and original response header blocks share a Rust wire serializer. Gecko selects fields once using its existing pruning and header provenance rules. Rust sizes the output with checked arithmetic and writes names, values, and CRLF delimiters directly after any existing prefix. The native `HttpFields.AppendWireFields` test covers duplicate fields, empty values, original case, and non-UTF-8 bytes. Performance measurements are pending.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

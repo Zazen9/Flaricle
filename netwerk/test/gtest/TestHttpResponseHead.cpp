@@ -288,6 +288,39 @@ TEST(HttpFields, TokenAndValueByteRanges)
   }
 }
 
+TEST(HttpFields, AppendWireFields)
+{
+  const nsCString name("X-Mixed"), empty, cookie("Set-Cookie");
+  const nsCString value("raw\xFF", 4);
+  const HttpWireField fields[] = {
+      {&name, &empty}, {&cookie, &value}, {&cookie, &value}};
+  nsCString block("prefix\r\n");
+  rust_net_append_header_fields(&block, fields, 3);
+  EXPECT_EQ(
+      block,
+      "prefix\r\nX-Mixed: \r\nSet-Cookie: raw\xFF\r\nSet-Cookie: raw\xFF\r\n"_ns);
+}
+
+TEST(HttpFields, FlattenWithPruning)
+{
+  nsHttpHeaderArray headers;
+  ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(nsHttp::Proxy_Authorization,
+                                            "Proxy-Authorization"_ns,
+                                            "secret"_ns, true));
+  ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(nsHttp::Set_Cookie, "set-cookie"_ns,
+                                            "token"_ns, true));
+  ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(nsHttp::Accept, "aCcEpT"_ns,
+                                            "text/plain"_ns, true));
+  nsCString output("prefix");
+  headers.Flatten(output, true, true);
+  EXPECT_EQ(output, "prefixaCcEpT: text/plain\r\n"_ns);
+  output.Truncate();
+  headers.FlattenOriginalHeader(output);
+  EXPECT_EQ(
+      output,
+      "Proxy-Authorization: secret\r\nset-cookie: token\r\naCcEpT: text/plain\r\n"_ns);
+}
+
 TEST(HttpFields, AltSvcCacheKey)
 {
   nsCString key;

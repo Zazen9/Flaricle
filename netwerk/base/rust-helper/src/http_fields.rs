@@ -5,6 +5,7 @@
 mod alt_svc;
 mod log_redaction;
 mod server_timing;
+mod wire;
 
 use crate::http_decimal::complete_decimal;
 use nsstring::nsACString;

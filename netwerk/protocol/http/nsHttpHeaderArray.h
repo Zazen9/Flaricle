@@ -154,6 +154,9 @@ class nsHttpHeaderArray {
   }
 
  private:
+  void FlattenInternal(nsACString& buf, bool pruneProxyHeaders,
+                       bool pruneTransients, bool original) const;
+
   // LookupEntry function will never return eVarietyResponseNetOriginal.
   // It will ignore original headers from the network.
   int32_t LookupEntry(const nsHttpAtom& header, const nsEntry**) const;

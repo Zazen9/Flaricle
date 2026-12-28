@@ -369,7 +369,18 @@ nsresult nsHttpHeaderArray::ParseHeaderLine(const nsACString& line,
 
 void nsHttpHeaderArray::Flatten(nsACString& buf, bool pruneProxyHeaders,
                                 bool pruneTransients) const {
+  FlattenInternal(buf, pruneProxyHeaders, pruneTransients, false);
+}
+
+void nsHttpHeaderArray::FlattenOriginalHeader(nsACString& buf) {
+  FlattenInternal(buf, false, false, true);
+}
+
+void nsHttpHeaderArray::FlattenInternal(nsACString& buf, bool pruneProxyHeaders,
+                                        bool pruneTransients,
+                                        bool original) const {
   auto shouldInclude = [&](const nsEntry& entry) {
+    if (original) return entry.variety != eVarietyResponse;
     if (entry.variety == eVarietyResponseNetOriginal) return false;
     if (pruneProxyHeaders && (entry.header == nsHttp::Proxy_Authorization ||
                               entry.header == nsHttp::Proxy_Connection)) {
@@ -392,50 +403,16 @@ void nsHttpHeaderArray::Flatten(nsACString& buf, bool pruneProxyHeaders,
     return true;
   };
 
-  uint32_t totalSize = 0;
+  AutoTArray<HttpWireField, 32> fields;
   for (const auto& entry : mHeaders) {
     if (!shouldInclude(entry)) continue;
-    totalSize += (entry.headerNameOriginal.IsEmpty()
-                      ? entry.header.val().Length()
-                      : entry.headerNameOriginal.Length()) +
-                 2 + entry.value.Length() + 2;
+    const auto& name = entry.headerNameOriginal.IsEmpty()
+                           ? entry.header.val()
+                           : entry.headerNameOriginal;
+    fields.AppendElement(HttpWireField{&name, &entry.value});
   }
-  buf.SetCapacity(buf.Length() + totalSize);
-
-  for (const auto& entry : mHeaders) {
-    if (!shouldInclude(entry)) continue;
-    if (entry.headerNameOriginal.IsEmpty()) {
-      buf.Append(entry.header.val());
-    } else {
-      buf.Append(entry.headerNameOriginal);
-    }
-    buf.AppendLiteral(": ");
-    buf.Append(entry.value);
-    buf.AppendLiteral("\r\n");
-  }
-}
-
-void nsHttpHeaderArray::FlattenOriginalHeader(nsACString& buf) {
-  uint32_t totalSize = 0;
-  for (const auto& entry : mHeaders) {
-    if (entry.variety == eVarietyResponse) continue;
-    totalSize += (entry.headerNameOriginal.IsEmpty()
-                      ? entry.header.val().Length()
-                      : entry.headerNameOriginal.Length()) +
-                 2 + entry.value.Length() + 2;
-  }
-  buf.SetCapacity(buf.Length() + totalSize);
-
-  for (const auto& entry : mHeaders) {
-    if (entry.variety == eVarietyResponse) continue;
-    if (entry.headerNameOriginal.IsEmpty()) {
-      buf.Append(entry.header.val());
-    } else {
-      buf.Append(entry.headerNameOriginal);
-    }
-    buf.AppendLiteral(": ");
-    buf.Append(entry.value);
-    buf.AppendLiteral("\r\n");
+  if (!fields.IsEmpty()) {
+    rust_net_append_header_fields(&buf, fields.Elements(), fields.Length());
   }
 }
 
