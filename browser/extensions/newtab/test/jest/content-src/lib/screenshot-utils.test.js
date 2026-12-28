@@ -3,7 +3,10 @@
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { stubGlobals } from "test/jest/test-utils";
-import { ScreenshotUtils } from "content-src/lib/screenshot-utils";
+import {
+  ScreenshotUtils,
+  loadScreenshot,
+} from "content-src/lib/screenshot-utils";
 
 const DEFAULT_BLOB_URL = "blob://test";
 
@@ -18,6 +21,19 @@ describe("ScreenshotUtils", () => {
     restoreGlobals = stubGlobals({ URL: url });
   });
   afterEach(() => restoreGlobals());
+  it("reuses a blob by path and revokes the URL created for that image", () => {
+    const remote = { path: "/tile.png", data: new Blob(["first"]) };
+    const local = ScreenshotUtils.createLocalImageObject(remote);
+    expect(
+      ScreenshotUtils.isRemoteImageLocal(local, {
+        path: remote.path,
+        data: new Blob(["second"]),
+      })
+    ).toBe(true);
+    ScreenshotUtils.maybeRevokeBlobObjectURL(local);
+    expect(url.createObjectURL).toHaveBeenCalledWith(remote.data);
+    expect(url.revokeObjectURL).toHaveBeenCalledWith(DEFAULT_BLOB_URL);
+  });
   describe("#createLocalImageObject", () => {
     it("should return null if no remoteImage is supplied", () => {
       let localImageObject = ScreenshotUtils.createLocalImageObject(null);
@@ -146,5 +162,25 @@ describe("ScreenshotUtils", () => {
       expect(ScreenshotUtils.isBlob(true, props.blobImage)).toBe(false);
       expect(ScreenshotUtils.isBlob(true, props.normalImage)).toBe(false);
     });
+  });
+});
+
+describe("loadScreenshot", () => {
+  it("shares a pending load and retries after failure", async () => {
+    const image = new EventTarget();
+    const Image = jest.fn(() => image);
+    const restore = stubGlobals({ Image });
+    try {
+      const first = loadScreenshot("https://example.com/screenshot");
+      expect(loadScreenshot(image.src)).toBe(first);
+      image.dispatchEvent(new Event("error"));
+      await expect(first).rejects.toBeInstanceOf(Event);
+      const retry = loadScreenshot(image.src);
+      image.dispatchEvent(new Event("load"));
+      await retry;
+      expect(Image).toHaveBeenCalledTimes(2);
+    } finally {
+      restore();
+    }
   });
 });

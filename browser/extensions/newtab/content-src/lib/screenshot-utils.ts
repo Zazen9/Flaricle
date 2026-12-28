@@ -2,6 +2,43 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+type RemoteBlob = { path: string; data: Blob };
+type RemoteImage = string | RemoteBlob | null | undefined;
+type LocalImage = { url: string; path?: string };
+type Screenshot = RemoteImage | LocalImage;
+
+function isBlob(
+  isLocal: true,
+  image: Screenshot
+): image is LocalImage & { path: string };
+function isBlob(isLocal: false, image: Screenshot): image is RemoteBlob;
+function isBlob(isLocal: boolean, image: Screenshot): boolean {
+  if (!image || typeof image === "string" || !image.path) {
+    return false;
+  }
+  return isLocal
+    ? "url" in image && !!image.url
+    : "data" in image && !!image.data;
+}
+
+// Share in-flight loads across cards. Both success and failure release the entry.
+const pendingImages = new Map<string, Promise<void>>();
+
+export function loadScreenshot(url: string): Promise<void> {
+  const pending = pendingImages.get(url);
+  if (pending) {
+    return pending;
+  }
+  const load = new Promise<void>((resolve, reject) => {
+    const image = new Image();
+    image.addEventListener("load", () => resolve());
+    image.addEventListener("error", reject);
+    image.src = url;
+  }).finally(() => pendingImages.delete(url));
+  pendingImages.set(url, load);
+  return load;
+}
+
 /**
  * List of helper functions for screenshot-based images.
  *
@@ -15,16 +52,10 @@
  *    are blobs.
  */
 export const ScreenshotUtils = {
-  isBlob(isLocal, image) {
-    return !!(
-      image &&
-      image.path &&
-      ((!isLocal && image.data) || (isLocal && image.url))
-    );
-  },
+  isBlob,
 
   // This should always be called with a remote image and not a local image.
-  createLocalImageObject(remoteImage) {
+  createLocalImageObject(remoteImage: RemoteImage): LocalImage | null {
     if (!remoteImage) {
       return null;
     }
@@ -39,14 +70,17 @@ export const ScreenshotUtils = {
 
   // Revokes the object URL of the image if the local image is a blob.
   // This should always be called with a local image and not a remote image.
-  maybeRevokeBlobObjectURL(localImage) {
+  maybeRevokeBlobObjectURL(localImage: LocalImage | null | undefined) {
     if (this.isBlob(true, localImage)) {
       globalThis.URL.revokeObjectURL(localImage.url);
     }
   },
 
   // Checks if remoteImage and localImage are the same.
-  isRemoteImageLocal(localImage, remoteImage) {
+  isRemoteImageLocal(
+    localImage: LocalImage | null | undefined,
+    remoteImage: RemoteImage
+  ) {
     // Both remoteImage and localImage are present.
     if (remoteImage && localImage) {
       return this.isBlob(false, remoteImage)

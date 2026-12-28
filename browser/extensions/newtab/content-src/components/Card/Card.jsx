@@ -10,10 +10,10 @@ import { getLinkMenuOptions } from "content-src/lib/link-menu-options.mjs";
 import { PanelListItems } from "content-src/components/LinkMenu/PanelListItems";
 import { subscribePanelListToggle } from "content-src/lib/panel-list-utils";
 import React from "react";
-import { ScreenshotUtils } from "content-src/lib/screenshot-utils.mjs";
-
-// Keep track of pending image loads to only request once
-const gImageLoading = new Map();
+import {
+  ScreenshotUtils,
+  loadScreenshot,
+} from "content-src/lib/screenshot-utils";
 
 /**
  * Card component.
@@ -41,48 +41,21 @@ export class _Card extends React.PureComponent {
    * Helper to conditionally load an image and update state when it loads.
    */
   async maybeLoadImage() {
-    // No need to load if it's already loaded or no image
-    const { cardImage } = this.state;
-    if (!cardImage) {
+    const { cardImage, imageLoaded } = this.state;
+    if (!cardImage || imageLoaded) {
       return;
     }
 
-    const imageUrl = cardImage.url;
-    if (!this.state.imageLoaded) {
-      // Initialize a promise to share a load across multiple card updates
-      if (!gImageLoading.has(imageUrl)) {
-        const loaderPromise = new Promise((resolve, reject) => {
-          const loader = new Image();
-          loader.addEventListener("load", resolve);
-          loader.addEventListener("error", reject);
-          loader.src = imageUrl;
-        });
+    try {
+      await loadScreenshot(cardImage.url);
+    } catch (ex) {
+      // Ignore the failed image without changing state
+      return;
+    }
 
-        // Save and remove the promise only while it's pending
-        gImageLoading.set(imageUrl, loaderPromise);
-        loaderPromise
-          .catch(ex => ex)
-          .then(() => gImageLoading.delete(imageUrl));
-      }
-
-      // Wait for the image whether just started loading or reused promise
-      try {
-        await gImageLoading.get(imageUrl);
-      } catch (ex) {
-        // Ignore the failed image without changing state
-        return;
-      }
-
-      // Only update state if we're still waiting to load the original image
-      if (
-        ScreenshotUtils.isRemoteImageLocal(
-          this.state.cardImage,
-          this.props.link.image
-        ) &&
-        !this.state.imageLoaded
-      ) {
-        this.setState({ imageLoaded: true });
-      }
+    // Only update state if we're still waiting to load the original image
+    if (this.state.cardImage === cardImage && !this.state.imageLoaded) {
+      this.setState({ imageLoaded: true });
     }
   }
 

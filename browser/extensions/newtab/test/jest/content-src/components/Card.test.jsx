@@ -336,6 +336,17 @@ describe("<Card>", () => {
 
       expect(ref.current.state.imageLoaded).toBe(false);
     });
+    it("waits for the replacement screenshot when the old load finishes late", async () => {
+      const finishOldImage = triggerImage.load;
+      const replacement = { ...link, image: link.image + "-replacement" };
+      wrapper.rerender(
+        <Card {...DEFAULT_PROPS} link={replacement} ref={ref} />
+      );
+      await act(finishOldImage);
+      expect(ref.current.state.imageLoaded).toBe(false);
+      await act(triggerImage.load);
+      expect(ref.current.state.imageLoaded).toBe(true);
+    });
     it("should be not be loaded if image changes", async () => {
       await act(async () => {
         await triggerImage.load();
