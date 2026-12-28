@@ -8,10 +8,8 @@
 
 #include "HttpLog.h"
 #include "mozilla/Atomics.h"
-#include "mozilla/Maybe.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/SyncRunnable.h"
-#include "mozilla/TextUtils.h"
 #include "mozilla/TimeStamp.h"
 #include "mozilla/dom/PContent.h"
 #include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
@@ -33,21 +31,6 @@
 
 namespace mozilla {
 namespace net {
-
-// Returns the port of an alt-authority, which RFC 7838 limits to digits, or
-// Nothing if it isn't a number that fits in an int32_t.
-static Maybe<int32_t> ParsePort(const nsACString& aPort) {
-  if (!std::all_of(aPort.BeginReading(), aPort.EndReading(),
-                   IsAsciiDigit<char>)) {
-    return Nothing();
-  }
-  nsresult rv;
-  int32_t port = aPort.ToInteger(&rv);
-  if (NS_FAILED(rv)) {
-    return Nothing();
-  }
-  return Some(port);
-}
 
 // function places true in outIsHTTPS if scheme is https, false if
 // http, and returns an error if neither. originScheme passed into
@@ -150,9 +133,9 @@ void AltSvcMapping::ProcessHeader(
   nsTArray<RefPtr<AltSvcMapping>> otherMappings;
   uint32_t start = 0;
   while (start < buf.Length()) {
-    nsAutoCString authority, age;
+    nsAutoCString hostname, age;
     const auto parsed =
-        rust_net_alt_svc_alternative(&buf, start, &authority, &age);
+        rust_net_alt_svc_alternative(&buf, start, originPort, &hostname, &age);
     start = parsed.end + 1;
     if (!parsed.protocol_length) {
       continue;
@@ -172,20 +155,11 @@ void AltSvcMapping::ProcessHeader(
 
     const auto alpnRank = IsAlpnSupported(npnToken);
     uint32_t maxage = parsed.has_max_age ? atoi(age.get()) : 86400;
-    nsAutoCString hostname;
-    int32_t portno = originPort;
-    const int32_t colon = authority.FindChar(':');
-    if (colon >= 0) {
-      const auto portStr = Substring(authority, colon + 1);
-      auto port = ParsePort(portStr);
-      if (!port) {
-        LOG(("Alt Svc ignoring invalid port '%s'",
-             PromiseFlatCString(portStr).get()));
-        continue;
-      }
-      portno = *port;
-      hostname.Assign(authority.BeginReading(), colon);
+    if (!parsed.valid_port) {
+      LOG(("Alt Svc ignoring invalid port"));
+      continue;
     }
+    const int32_t portno = parsed.port;
 
     if (NS_FAILED(NS_CheckPortSafety(portno, originScheme.get()))) {
       LOG(("Alt Svc doesn't allow port %d, ignoring", portno));

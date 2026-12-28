@@ -2,14 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-use super::{assign_parameter, field_end, parameters, HttpParameter};
-use nsstring::nsACString;
+use super::{assign_parameter, assign_unquoted, field_end, parameters, HttpParameter};
+use nsstring::{nsACString, nsCString};
 
 #[repr(C)]
 pub struct AltSvcAlternative {
     end: u32,
     protocol_start: u32,
     protocol_length: u32,
+    port: i32,
+    valid_port: bool,
     has_max_age: bool,
 }
 
@@ -35,23 +37,54 @@ fn alternative(entry: &[u8]) -> Alternative {
     result
 }
 
+fn parse_authority(value: &[u8], origin_port: i32) -> Option<(&[u8], i32)> {
+    let Some(colon) = value.iter().position(|&byte| byte == b':') else {
+        // Gecko reuses both origin components when the authority has no colon.
+        return Some((&[], origin_port));
+    };
+    let digits = &value[colon + 1..];
+    if digits.is_empty() {
+        return None;
+    }
+    let port = digits.iter().try_fold(0i32, |port, &byte| {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        port.checked_mul(10)?.checked_add(i32::from(byte - b'0'))
+    })?;
+    Some((&value[..colon], port))
+}
+
 #[no_mangle]
 pub extern "C" fn rust_net_alt_svc_alternative(
     header: &nsACString,
     start: u32,
-    authority: &mut nsACString,
+    origin_port: i32,
+    hostname: &mut nsACString,
     max_age: &mut nsACString,
 ) -> AltSvcAlternative {
     let end = field_end(header, start as usize, b',');
     let entry = &header[start as usize..end];
     let alternative = alternative(entry);
-    assign_parameter(entry, alternative.protocol.as_ref(), authority);
     assign_parameter(entry, alternative.max_age.as_ref(), max_age);
     let protocol = alternative.protocol.unwrap_or_default();
+    let raw = protocol.value(entry);
+    let mut decoded = nsCString::new();
+    let authority = if protocol.quoted && raw.contains(&b'\\') {
+        assign_unquoted(raw, &mut decoded);
+        &decoded[..]
+    } else {
+        raw
+    };
+    let parsed = parse_authority(authority, origin_port);
+    let (host, port) = parsed.unwrap_or_default();
+    hostname.assign(host);
     AltSvcAlternative {
         end: end as u32,
         protocol_start: start + protocol.name_start,
         protocol_length: protocol.name_length,
+        port,
+        valid_port: parsed.is_some(),
         has_max_age: alternative.max_age.is_some(),
     }
 }
@@ -59,6 +92,26 @@ pub extern "C" fn rust_net_alt_svc_alternative(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authority_preserves_origin_fallback_and_checked_decimal_ports() {
+        assert_eq!(parse_authority(b"host", -1), Some((&b""[..], -1)));
+        assert_eq!(parse_authority(b":000", 443), Some((&b""[..], 0)));
+        assert_eq!(
+            parse_authority(b"Host:2147483647", 443),
+            Some((&b"Host"[..], i32::MAX))
+        );
+        for value in [
+            b"host:".as_slice(),
+            b"a:+1",
+            b"a:1:2",
+            b"a: 1",
+            b"a:2147483648",
+            b"a:1\0",
+        ] {
+            assert_eq!(parse_authority(value, 443), None);
+        }
+    }
 
     #[test]
     fn parses_one_alternative_at_a_time() {

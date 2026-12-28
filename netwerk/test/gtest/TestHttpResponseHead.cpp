@@ -291,15 +291,17 @@ TEST(HttpFields, TokenAndValueByteRanges)
 TEST(HttpFields, ParameterLists)
 {
   const nsCString header(
-      R"( , h3=":443"; desc="a\",;b"; ma=42, id=a:b;dur=a:b, )");
-  nsAutoCString authority, age, duration, description;
-  auto alt = rust_net_alt_svc_alternative(&header, 0, &authority, &age);
+      R"( , h3="exa\mple:8443"; desc="a\",;b"; ma=42, id=a:b;dur=a:b, )");
+  nsAutoCString hostname, age, duration, description;
+  auto alt = rust_net_alt_svc_alternative(&header, 0, 443, &hostname, &age);
   ASSERT_EQ(alt.protocol_length, 0u);
   const auto first = alt.end + 1;
-  alt = rust_net_alt_svc_alternative(&header, first, &authority, &age);
+  alt = rust_net_alt_svc_alternative(&header, first, 443, &hostname, &age);
   EXPECT_EQ(Substring(header, alt.protocol_start, alt.protocol_length),
             "h3"_ns);
-  EXPECT_EQ(authority, ":443"_ns);
+  EXPECT_EQ(hostname, "example"_ns);
+  EXPECT_TRUE(alt.valid_port);
+  EXPECT_EQ(alt.port, 8443);
   EXPECT_TRUE(alt.has_max_age);
   EXPECT_EQ(age, "42"_ns);
 
@@ -310,10 +312,12 @@ TEST(HttpFields, ParameterLists)
   metric = rust_net_server_timing_metric(&header, metric.end + 1, &duration,
                                          &description);
   EXPECT_EQ(duration, "a"_ns);
-  alt = rust_net_alt_svc_alternative(&header, alt.end + 1, &authority, &age);
-  EXPECT_EQ(authority, "a:b"_ns);
+  alt =
+      rust_net_alt_svc_alternative(&header, alt.end + 1, 443, &hostname, &age);
+  EXPECT_FALSE(alt.valid_port);
   EXPECT_FALSE(alt.has_max_age);
-  alt = rust_net_alt_svc_alternative(&header, alt.end + 1, &authority, &age);
+  alt =
+      rust_net_alt_svc_alternative(&header, alt.end + 1, 443, &hostname, &age);
   EXPECT_EQ(alt.protocol_length, 0u);
   EXPECT_EQ(alt.end, header.Length());
 }
