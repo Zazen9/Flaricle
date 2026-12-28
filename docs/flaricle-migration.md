@@ -80,7 +80,7 @@ New Tab’s story and banner visibility check now lives in `observe-visible-card
 | Startup and session restore | Local headless Talos restore baseline recorded below. | Use the startup trace to identify main-thread work before choosing a port, then run paired comparisons with upstream. |
 | Privileged UI scripts | New Tab bundles its theme-picker visibility, notification matching, notification icon, anchor URL and screenshot helpers from TypeScript. | Profile screenshot-heavy New Tab loads. Standalone privileged module emission still needs its own packaging pilot. |
 | Site storage and sign-in | Policy documented and an embedded-provider partition baseline exists. | Extend tests to login completion and restart before integrating a short-lived grant. Check extension cookie access in the same scenarios. |
-| Media and memory | Candidates awaiting workload measurements. | Measure seek latency, dropped frames and retained memory before choosing a queue, buffer or cache to change. |
+| Media and memory | Local VP9 first-frame and seek baseline recorded below. | Compare playback with upstream on the same host and measure retained memory before choosing a queue, buffer or cache to change. |
 
 ## Module boundaries
 
@@ -165,6 +165,17 @@ Raw restore times in launch order (ms): 653, 595, 626, 694, 683, 642, 703, 710, 
 After removing session-startup and session-file reporting, the same 20-launch workload at `fee716ca8797` measured a 691 ms median and a 751 ms nearest-rank 95th percentile. Talos reported 692 ms. The independent runs differ by −1 ms at the median and +48 ms at the 95th percentile. These unpaired samples do not establish a speedup or explain the tail difference. The benchmark predates the absolute-URL port.
 
 Raw restore times in launch order (ms): 662, 692, 690, 763, 751, 632, 635, 654, 706, 719, 596, 593, 714, 688, 692, 648, 708, 697, 692, 637.
+
+### Local video playback baseline
+
+The Linux ARM64 headless build at `70532e11dca1` played a six-second local VP9 clip at 1920×1080 and 60 fps. Across 20 trials after one warmup, median time from requesting playback to first frame submission was 19.37 ms (95th percentile 26.66 ms). Seeking to 2.5 seconds took 47.75 ms at the median (95th percentile 49.32 ms) to submit a frame at or beyond the target. The video element reported four dropped frames across 1,206 total frames in the post-seek observation intervals. These compositor submission timings cover a warm local file in one browser process. Display latency, network streaming and the hardware decoder path need separate measurements.
+
+Generate the fixture and run the harness with a Python environment containing the in-tree Marionette driver. Each JSON line contains one trial, starting with warmup trial zero.
+
+```sh
+ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 6 -an -c:v libvpx-vp9 -b:v 4M -deadline realtime -cpu-used 8 -g 60 -threads 4 -row-mt 1 clip.webm
+python testing/performance/flaricle_video_playback.py /path/to/firefox clip.webm
+```
 
 ## Order of delivery
 
