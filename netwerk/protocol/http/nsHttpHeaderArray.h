@@ -169,16 +169,6 @@ class nsHttpHeaderArray {
                                             const nsACString& value,
                                             HeaderVariety variety);
 
-  // Header cannot be merged: only one value possible
-  bool IsSingletonHeader(const nsHttpAtom& header);
-  // Header cannot be merged, and subsequent values should be ignored
-  bool IsIgnoreMultipleHeader(const nsHttpAtom& header);
-
-  // Subset of singleton headers: should never see multiple, different
-  // instances of these, else something fishy may be going on (like CLRF
-  // injection)
-  bool IsSuspectDuplicateHeader(const nsHttpAtom& header);
-
   // All members must be copy-constructable and assignable.
   // 16 matches the measured median response header count
   // (arxiv.org/abs/2402.01240).
@@ -225,34 +215,6 @@ inline int32_t nsHttpHeaderArray::LookupEntry(const nsHttpAtom& header,
   return index;
 }
 
-inline bool nsHttpHeaderArray::IsSingletonHeader(const nsHttpAtom& header) {
-  return header == nsHttp::Content_Type ||
-         header == nsHttp::Content_Disposition ||
-         header == nsHttp::Content_Length || header == nsHttp::User_Agent ||
-         header == nsHttp::Referer || header == nsHttp::Host ||
-         header == nsHttp::Authorization ||
-         header == nsHttp::Proxy_Authorization ||
-         header == nsHttp::If_Modified_Since ||
-         header == nsHttp::If_Unmodified_Since || header == nsHttp::From ||
-         header == nsHttp::Location || header == nsHttp::Max_Forwards ||
-         header == nsHttp::GlobalPrivacyControl ||
-         // Ignore-multiple-headers are singletons in the sense that they
-         // shouldn't be merged.
-         IsIgnoreMultipleHeader(header);
-}
-
-// These are headers for which, in the presence of multiple values, we only
-// consider the first.
-inline bool nsHttpHeaderArray::IsIgnoreMultipleHeader(
-    const nsHttpAtom& header) {
-  // https://tools.ietf.org/html/rfc6797#section-8:
-  //
-  //     If a UA receives more than one STS header field in an HTTP
-  //     response message over secure transport, then the UA MUST process
-  //     only the first such header field.
-  return header == nsHttp::Strict_Transport_Security;
-}
-
 [[nodiscard]] inline nsresult nsHttpHeaderArray::MergeHeader(
     const nsHttpAtom& header, nsEntry* entry, const nsACString& value,
     nsHttpHeaderArray::HeaderVariety variety) {
@@ -292,18 +254,6 @@ inline bool nsHttpHeaderArray::IsIgnoreMultipleHeader(
   entry->value.Append(value);
   entry->variety = variety;
   return NS_OK;
-}
-
-inline bool nsHttpHeaderArray::IsSuspectDuplicateHeader(
-    const nsHttpAtom& header) {
-  bool retval = header == nsHttp::Content_Length ||
-                header == nsHttp::Content_Disposition ||
-                header == nsHttp::Location;
-
-  MOZ_ASSERT(!retval || IsSingletonHeader(header),
-             "Only non-mergeable headers should be in this list\n");
-
-  return retval;
 }
 
 }  // namespace net

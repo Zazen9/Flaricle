@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 mod alt_svc;
+mod duplicate;
 mod log_redaction;
 mod server_timing;
 mod wire;
@@ -211,11 +212,6 @@ fn comparable_content_length(original: &[u8]) -> &[u8] {
     }
     // Gecko's cross-line comparison ignores one terminal separator.
     repeated_field(fields.strip_suffix(b",").unwrap_or(fields)).unwrap_or(original)
-}
-
-#[no_mangle]
-pub extern "C" fn rust_net_content_lengths_match(left: &nsACString, right: &nsACString) -> bool {
-    comparable_content_length(left) == comparable_content_length(right)
 }
 
 fn response_content_length(header: &[u8]) -> Result<i64, nserror::nsresult> {

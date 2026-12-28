@@ -130,6 +130,8 @@ Rust now reads the mapping record as well. It applies each delimiter-terminated 
 
 Request, response, and original response header blocks share a Rust wire serializer. Gecko selects fields once using its existing pruning and header provenance rules. Rust sizes the output with checked arithmetic and writes names, values, and CRLF delimiters directly after any existing prefix. The native `HttpFields.AppendWireFields` test covers duplicate fields, empty values, original case, and non-UTF-8 bytes. Performance measurements are pending.
 
+Rust now selects the action for duplicate HTTP fields in the network parser and in request or response header edits. It compares singleton values, normalizes repeated Content-Length values for comparison, and applies the first-value rule for Strict-Transport-Security. Gecko owns the ordered original and merged header entries. Rust unit tests exercise both entry points.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

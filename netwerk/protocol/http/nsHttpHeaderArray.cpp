@@ -75,10 +75,12 @@ nsresult nsHttpHeaderArray::SetHeader(
   if (!entry) {
     return SetHeader_internal(header, headerName, value, variety);
   }
-  if (merge && !IsSingletonHeader(header)) {
+  const auto action = rust_net_duplicate_header_action(
+      &header.val(), &entry->value, &value, false, merge);
+  if (action == DuplicateHeaderAction::Merge) {
     return MergeHeader(header, entry, value, variety);
   }
-  if (!IsIgnoreMultipleHeader(header)) {
+  if (action == DuplicateHeaderAction::Replace) {
     // Replace the existing string with the new value
     if (entry->variety == eVarietyResponseNetOriginalAndResponse) {
       MOZ_ASSERT(variety == eVarietyResponse ||
@@ -155,7 +157,9 @@ nsresult nsHttpHeaderArray::SetHeaderFromNet(
     }
     return SetHeader_internal(header, headerNameOriginal, value, variety);
   }
-  if (!IsSingletonHeader(header)) {
+  const auto action = rust_net_duplicate_header_action(
+      &header.val(), &entry->value, &value, true, true);
+  if (action == DuplicateHeaderAction::Merge) {
     HeaderVariety variety = eVarietyRequestOverride;
     if (response) {
       variety = eVarietyResponse;
@@ -170,29 +174,20 @@ nsresult nsHttpHeaderArray::SetHeaderFromNet(
     }
     return rv;
   }
-  if (!IsIgnoreMultipleHeader(header)) {
-    // Multiple instances of non-mergeable header received from network
-    // - ignore if same value
-    if (header == nsHttp::Content_Length) {
-      if (!rust_net_content_lengths_match(&value, &entry->value)) {
-        // reply may be corrupt/hacked (ex: CLRF injection attacks)
-        return NS_ERROR_CORRUPTED_CONTENT;
-      }
-    } else if (!entry->value.Equals(value)) {  // compare remaining headers
-      if (IsSuspectDuplicateHeader(header)) {
-        // reply may be corrupt/hacked (ex: CLRF injection attacks)
-        return NS_ERROR_CORRUPTED_CONTENT;
-      }  // else silently drop value: keep value from 1st header seen
+  if (action == DuplicateHeaderAction::Reject) {
+    return NS_ERROR_CORRUPTED_CONTENT;
+  }
+  if (action == DuplicateHeaderAction::KeepOriginal) {
+    if (LOG4_ENABLED() && header != nsHttp::Content_Length &&
+        !entry->value.Equals(value)) {
       LOG(("Header %s silently dropped as non mergeable header\n",
            header.get()));
     }
-
     if (response) {
       return SetHeader_internal(header, headerNameOriginal, value,
                                 eVarietyResponseNetOriginal);
     }
   }
-
   return NS_OK;
 }
 
