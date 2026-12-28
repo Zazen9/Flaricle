@@ -93,25 +93,19 @@ class TestNewTabOnRestore(SessionStoreTestCase):
             "Selected tab should be a new tab page",
         )
 
-        events = self._get_telemetry_events()
-        self.assertEqual(len(events), 1, "One telemetry event recorded")
-        self.assertEqual(events[0]["extra"]["new_tab_action"], "opened")
+        self.assertIsNone(self._get_telemetry_events())
 
     def test_no_new_tab_when_disabled(self):
         self._set_new_tab_on_restore_prefs(enabled=False)
         self._quit_and_restore(expected_tab_count=RESTORED_TAB_COUNT)
 
-        events = self._get_telemetry_events()
-        self.assertEqual(len(events), 1, "One telemetry event recorded")
-        self.assertEqual(events[0]["extra"]["new_tab_action"], "disabled")
+        self.assertIsNone(self._get_telemetry_events())
 
     def test_no_new_tab_when_show_setting_false(self):
         self._set_new_tab_on_restore_prefs(enabled=True, show_setting=False)
         self._quit_and_restore(expected_tab_count=RESTORED_TAB_COUNT)
 
-        events = self._get_telemetry_events()
-        self.assertEqual(len(events), 1, "One telemetry event recorded")
-        self.assertEqual(events[0]["extra"]["new_tab_action"], "disabled")
+        self.assertIsNone(self._get_telemetry_events())
 
     def test_reuses_existing_newtab_rightmost(self):
         self._set_new_tab_on_restore_prefs(enabled=True)
@@ -131,9 +125,7 @@ class TestNewTabOnRestore(SessionStoreTestCase):
 
         self._quit_and_restore(expected_tab_count=RESTORED_TAB_COUNT + 1)
 
-        events = self._get_telemetry_events()
-        self.assertEqual(len(events), 1, "One telemetry event recorded")
-        self.assertEqual(events[0]["extra"]["new_tab_action"], "reused")
+        self.assertIsNone(self._get_telemetry_events())
 
     def test_reuses_selected_newtab(self):
         self._set_new_tab_on_restore_prefs(enabled=True)
@@ -154,9 +146,7 @@ class TestNewTabOnRestore(SessionStoreTestCase):
 
         self._quit_and_restore(expected_tab_count=RESTORED_TAB_COUNT + 1)
 
-        events = self._get_telemetry_events()
-        self.assertEqual(len(events), 1, "One telemetry event recorded")
-        self.assertEqual(events[0]["extra"]["new_tab_action"], "reused")
+        self.assertIsNone(self._get_telemetry_events())
 
     def test_no_new_tab_when_cmdline_url(self):
         self._set_new_tab_on_restore_prefs(enabled=True)
@@ -176,9 +166,7 @@ class TestNewTabOnRestore(SessionStoreTestCase):
                 message=f"Expected at least {RESTORED_TAB_COUNT} tabs after restore",
             )
 
-            events = self._get_telemetry_events()
-            self.assertEqual(len(events), 1, "One telemetry event recorded")
-            self.assertEqual(events[0]["extra"]["new_tab_action"], "preempted")
+            self.assertIsNone(self._get_telemetry_events())
         finally:
             self.marionette.instance.app_args = orig_args
 
@@ -212,9 +200,7 @@ class TestNewTabOnRestore(SessionStoreTestCase):
             "Selected tab should not be hidden",
         )
 
-        events = self._get_telemetry_events()
-        self.assertEqual(len(events), 1, "One telemetry event recorded")
-        self.assertEqual(events[0]["extra"]["new_tab_action"], "reused")
+        self.assertIsNone(self._get_telemetry_events())
 
 
 class TestNewTabOnRestoreNotSettingBased(SessionStoreTestCase):

@@ -332,7 +332,6 @@ import { GlobalState } from "moz-src:///browser/components/sessionstore/GlobalSt
 
 const lazy = XPCOMUtils.declareLazy({
   AboutNewTab: "resource:///modules/AboutNewTab.sys.mjs",
-  NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   AsyncShutdown: "resource://gre/modules/AsyncShutdown.sys.mjs",
@@ -674,9 +673,6 @@ class _SessionStore {
   // where we keep the session we actually wanted to restore in case the user
   // decides to later open a non-private window as well.
   #deferredInitialState = null;
-
-  // Whether startup_session_outcome has been recorded yet.
-  #sessionOutcomeRecorded = false;
 
   // Keeps track of whether a notification needs to be sent that closed objects have changed.
   #closedObjectsChanged = false;
@@ -1048,27 +1044,6 @@ class _SessionStore {
 
     Glean.sessionRestore.startupSessionDecision.record(extra);
     this.#log.debug("Session decision", extra);
-  }
-
-  /**
-   * Report what came of the restore decision reported by
-   * #recordSessionDecision. Only the restore at startup is reported, so the
-   * first call wins. A session held back for a later window gets its outcome
-   * here, not when that window eventually opens.
-   *
-   * @param {string} outcome
-   *        One of "restored", "deferred_to_window", "no_windows" or
-   *        "nothing".
-   */
-  #recordSessionOutcome(outcome) {
-    if (this.#sessionOutcomeRecorded) {
-      return;
-    }
-    this.#sessionOutcomeRecorded = true;
-    Glean.sessionRestore.startupSessionOutcome.record({ outcome });
-    this.#log.debug(
-      `Session outcome: ${outcome}, ${this.#restoreTotalCount} windows`
-    );
   }
 
   /**
@@ -1896,7 +1871,6 @@ class _SessionStore {
           this.#deferredInitialState = lazy.SessionStartup.state;
 
           // Nothing to restore now, notify observers things are complete.
-          this.#recordSessionOutcome("deferred_to_window");
           Services.obs.notifyObservers(null, NOTIFY_WINDOWS_RESTORED);
           Services.obs.notifyObservers(
             null,
@@ -1930,7 +1904,6 @@ class _SessionStore {
         }
       } else {
         // Nothing to restore, notify observers things are complete.
-        this.#recordSessionOutcome("nothing");
         Services.obs.notifyObservers(null, NOTIFY_WINDOWS_RESTORED);
         Services.obs.notifyObservers(
           null,
@@ -6657,7 +6630,6 @@ class _SessionStore {
     );
     // We're done here if there are no windows.
     if (!root.windows || !root.windows.length) {
-      this.#recordSessionOutcome("no_windows");
       this.#sendRestoreCompletedNotifications();
       return;
     }
@@ -8199,7 +8171,6 @@ class _SessionStore {
 
     // This was the last window restored at startup, notify observers.
     if (!this.#browserSetState) {
-      this.#recordSessionOutcome("restored");
       Services.obs.notifyObservers(null, NOTIFY_WINDOWS_RESTORED);
       this.#log.debug(`All ${this.#restoreTotalCount} windows restored`);
       this.#maybeOpenNewTabAfterRestore();
@@ -8247,8 +8218,6 @@ class _SessionStore {
       return;
     }
 
-    lazy.NimbusFeatures.sessionRestoreNewTab.recordExposureEvent();
-
     let newTabOnRestore = Services.prefs.getBoolPref(
       "browser.sessionstore.newTabOnRestore",
       false
@@ -8261,9 +8230,6 @@ class _SessionStore {
     if (!newTabOnRestore || !showSetting) {
       this.#log.debug("Exiting early, this feature is disabled");
 
-      Glean.sessionRestore.startupSessionAutoRestored.record({
-        new_tab_action: "disabled",
-      });
       return;
     }
 
@@ -8272,9 +8238,6 @@ class _SessionStore {
         "Exiting early, this window was opened with a cmdline prompt"
       );
 
-      Glean.sessionRestore.startupSessionAutoRestored.record({
-        new_tab_action: "preempted",
-      });
       return;
     }
 
@@ -8295,10 +8258,6 @@ class _SessionStore {
         windowState.tabs[selectedIndex]
       );
       if (this.#isNewTabURL(selectedURL)) {
-        Glean.sessionRestore.startupSessionAutoRestored.record({
-          new_tab_action: "reused",
-        });
-
         this.#log.debug(
           "Exiting early, the user is already focused on a new tab"
         );
@@ -8309,9 +8268,6 @@ class _SessionStore {
       let lastTabURL = this.#getActiveURLFromTabData(windowState.tabs.at(-1));
       if (this.#isNewTabURL(lastTabURL)) {
         win.gBrowser.selectedTab = win.gBrowser.visibleTabs.at(-1);
-        Glean.sessionRestore.startupSessionAutoRestored.record({
-          new_tab_action: "reused",
-        });
 
         this.#log.debug("Exiting early, the last tab is a new tab already");
 
@@ -8324,9 +8280,6 @@ class _SessionStore {
       triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
     });
     win.gBrowser.selectedTab = newTab;
-    Glean.sessionRestore.startupSessionAutoRestored.record({
-      new_tab_action: "opened",
-    });
 
     this.#log.debug("Successfully injected a new tab to the session");
   }

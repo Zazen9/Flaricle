@@ -24,8 +24,7 @@ TEST_WINDOWS = set([
 
 
 class SessionOutcomeTestCase(SessionStoreTestCase):
-    """Restart the browser for real, then read back what came of the restore
-    decision taken during that startup."""
+    """Check restore behavior and privacy across browser restarts."""
 
     def _quit_and_restore(self, app_args=None):
         self.marionette.quit()
@@ -38,18 +37,21 @@ class SessionOutcomeTestCase(SessionStoreTestCase):
         finally:
             self.marionette.instance.app_args = saved_args
 
-    def _read_outcome(self):
+    def _assert_fixture_tabs_are_closed(self):
+        open_urls = {
+            url for window in self.convert_open_windows_to_set() for url in window
+        }
+        for fixture_window in TEST_WINDOWS:
+            self.assertTrue(open_urls.isdisjoint(fixture_window), open_urls)
+
+    def _assert_no_outcome_event(self):
         self.wait_for_fog()
         events = self.marionette.execute_script(
             """
             return Glean.sessionRestore.startupSessionOutcome.testGetValue();
             """
         )
-        self.assertIsNotNone(events, "An outcome should be recorded on startup.")
-        self.assertEqual(
-            len(events), 1, "The outcome should be recorded once per startup."
-        )
-        return events[0]["extra"]["outcome"]
+        self.assertIsNone(events, "Startup should keep the restore outcome private.")
 
 
 class TestSessionRestored(SessionOutcomeTestCase):
@@ -61,10 +63,11 @@ class TestSessionRestored(SessionOutcomeTestCase):
             test_windows=TEST_WINDOWS,
         )
 
-    def test_restoring_a_session_reports_restored(self):
+    def test_restore_keeps_outcome_private(self):
         self._quit_and_restore()
 
-        self.assertEqual(self._read_outcome(), "restored")
+        self.wait_for_windows(TEST_WINDOWS, "Both fixture tabs should restore.")
+        self._assert_no_outcome_event()
 
 
 class TestNoWindows(SessionOutcomeTestCase):
@@ -76,7 +79,7 @@ class TestNoWindows(SessionOutcomeTestCase):
             test_windows=TEST_WINDOWS,
         )
 
-    def test_a_session_with_only_closed_windows_reports_no_windows(self):
+    def test_closed_window_restore_keeps_outcome_private(self):
         # "no_windows" means there was session state to restore, but it held
         # no open windows. Real sessions reach this on macOS: closing the last
         # window there leaves the app running, and if the user then quits, the
@@ -116,7 +119,7 @@ class TestNoWindows(SessionOutcomeTestCase):
         self.marionette.start_session()
         self.marionette.set_context("chrome")
 
-        self.assertEqual(self._read_outcome(), "no_windows")
+        self._assert_no_outcome_event()
         self.assertEqual(
             len(self.get_closed_windows()),
             closed_window_count,
@@ -133,7 +136,7 @@ class TestNothing(SessionOutcomeTestCase):
             test_windows=TEST_WINDOWS,
         )
 
-    def test_a_deferred_session_carrying_nothing_reports_nothing(self):
+    def test_empty_deferred_session_keeps_outcome_private(self):
         # When session restore is not enabled and the previous session has no
         # data to bring over (e.g. pinned tabs or saved groups) there is no
         # state to restore at all.
@@ -143,7 +146,8 @@ class TestNothing(SessionOutcomeTestCase):
 
         self._quit_and_restore()
 
-        self.assertEqual(self._read_outcome(), "nothing")
+        self._assert_fixture_tabs_are_closed()
+        self._assert_no_outcome_event()
 
 
 class TestDeferredToWindow(SessionOutcomeTestCase):
@@ -160,4 +164,5 @@ class TestDeferredToWindow(SessionOutcomeTestCase):
         # into, so the session is held back for an ordinary window later.
         self._quit_and_restore(app_args=["-private-window"])
 
-        self.assertEqual(self._read_outcome(), "deferred_to_window")
+        self._assert_fixture_tabs_are_closed()
+        self._assert_no_outcome_event()
