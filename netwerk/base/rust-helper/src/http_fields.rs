@@ -16,6 +16,71 @@ fn token_symbol(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct HttpHeaderLine {
+    name_length: u32,
+    value_start: u32,
+    value_length: u32,
+}
+
+// A zero name length denotes a malformed line. Offsets index the original nsACString.
+fn header_line(line: &[u8]) -> HttpHeaderLine {
+    let name_end = line
+        .iter()
+        .position(|&b| !token_symbol(b))
+        .unwrap_or(line.len());
+    if name_end == 0 || line.get(name_end) != Some(&b':') {
+        return HttpHeaderLine::default();
+    }
+
+    let mut start = name_end + 1;
+    let mut end = line.len();
+    while start < end && matches!(line[start], b' ' | b'\t') {
+        start += 1;
+    }
+    while start < end && matches!(line[end - 1], b' ' | b'\t') {
+        end -= 1;
+    }
+    HttpHeaderLine {
+        name_length: name_end as u32,
+        value_start: start as u32,
+        value_length: (end - start) as u32,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_parse_header_line(line: &nsACString) -> HttpHeaderLine {
+    header_line(line)
+}
+
+#[cfg(test)]
+mod header_line_tests {
+    use super::header_line;
+
+    #[test]
+    fn preserves_name_and_value_bytes() {
+        for (line, value) in [
+            (b"X-Name: \ta:b\t c \t".as_slice(), b"a:b\t c".as_slice()),
+            (b"X-Name:\xff\0\r", b"\xff\0\r"),
+            (b"X-Name:", b""),
+            (b"X-Name:\t ", b""),
+        ] {
+            let field = header_line(line);
+            assert_eq!(&line[..field.name_length as usize], b"X-Name");
+            let start = field.value_start as usize;
+            assert_eq!(&line[start..start + field.value_length as usize], value);
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_field_names() {
+        for line in [b"".as_slice(), b"Name", b":value", b"a b:x", b"\xff:x"] {
+            assert_eq!(header_line(line).name_length, 0);
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn rust_net_is_reasonable_header_value(value: &nsACString) -> bool {
     !value.iter().any(|b| matches!(b, b'\r' | b'\n' | 0))

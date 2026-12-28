@@ -2,6 +2,7 @@
 #include "gtest/gtest.h"
 #include "mozilla/net/PHttpChannelParams.h"
 #include "nsHttp.h"
+#include "nsHttpHeaderArray.h"
 #include "nsIPrefBranch.h"
 #include "nsIPrefService.h"
 #include "nsURLHelper.h"
@@ -39,6 +40,26 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
     // See Bug 1829445 for more details
     ASSERT_EQ(copied, aHead);
   }
+}
+
+TEST(TestHttpResponseHead, ParseHeaderLineOutputContract)
+{
+  nsAutoCString name, value;
+  nsHttpAtom atom;
+  ASSERT_EQ(NS_OK,
+            nsHttpHeaderArray::ParseHeaderLine(
+                "cAcHe-CoNtRoL:\t private:yes "_ns, &atom, &name, &value));
+  EXPECT_TRUE(atom == nsHttp::Cache_Control);
+  EXPECT_TRUE(name.EqualsLiteral("cAcHe-CoNtRoL"));
+  EXPECT_TRUE(value.EqualsLiteral("private:yes"));
+  EXPECT_EQ(NS_ERROR_FAILURE,
+            nsHttpHeaderArray::ParseHeaderLine("Bad Name: ignored"_ns, &atom,
+                                               &name, &value));
+  EXPECT_TRUE(atom == nsHttp::Cache_Control);
+  EXPECT_TRUE(name.EqualsLiteral("cAcHe-CoNtRoL"));
+  EXPECT_TRUE(value.EqualsLiteral("private:yes"));
+  EXPECT_EQ(NS_OK, nsHttpHeaderArray::ParseHeaderLine(
+                       "Cache-Control:"_ns, nullptr, nullptr, nullptr));
 }
 
 TEST(TestHttpResponseHead, RepeatedLengthAndRangeTotal)

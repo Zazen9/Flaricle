@@ -347,53 +347,21 @@ nsresult nsHttpHeaderArray::ParseHeaderLine(const nsACString& line,
                                             nsHttpAtom* hdr,
                                             nsACString* headerName,
                                             nsACString* val) {
-  //
-  // BNF from section 4.2 of RFC 2616:
-  //
-  //   message-header = field-name ":" [ field-value ]
-  //   field-name     = token
-  //   field-value    = *( field-content | LWS )
-  //   field-content  = <the OCTETs making up the field-value
-  //                     and consisting of either *TEXT or combinations
-  //                     of token, separators, and quoted-string>
-  //
-
-  // We skip over mal-formed headers in the hope that we'll still be able to
-  // do something useful with the response.
-  int32_t split = line.FindChar(':');
-
-  if (split == kNotFound) {
-    LOG(("malformed header (%zu bytes): no colon\n", line.Length()));
+  const auto field = rust_net_parse_header_line(&line);
+  if (!field.name_length) {
+    LOG(("malformed HTTP header field name (%zu bytes)\n", line.Length()));
     return NS_ERROR_FAILURE;
   }
 
-  const nsACString& sub = Substring(line, 0, split);
-  const nsACString& sub2 =
-      Substring(line, split + 1, line.Length() - split - 1);
-
-  // make sure we have a valid token for the field-name
-  if (!nsHttp::IsValidToken(sub)) {
-    LOG(("malformed header [%s]: field-name not a token\n",
-         PromiseFlatCString(sub).get()));
-    return NS_ERROR_FAILURE;
-  }
-
+  const auto sub = Substring(line, 0, field.name_length);
   nsHttpAtom atom = nsHttp::ResolveAtom(sub);
   if (!atom) {
     LOG(("failed to resolve atom [%s]\n", PromiseFlatCString(sub).get()));
     return NS_ERROR_FAILURE;
   }
 
-  // skip over whitespace
-  char* p =
-      net_FindCharNotInSet(sub2.BeginReading(), sub2.EndReading(), HTTP_LWS);
-
-  // trim trailing whitespace - bug 86608
-  char* p2 = net_RFindCharNotInSet(p, sub2.EndReading(), HTTP_LWS);
-
-  // assign return values
   if (hdr) *hdr = atom;
-  if (val) val->Assign(p, p2 - p + 1);
+  if (val) val->Assign(Substring(line, field.value_start, field.value_length));
   if (headerName) headerName->Assign(sub);
 
   return NS_OK;

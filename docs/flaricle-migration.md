@@ -100,6 +100,8 @@ Response Content-Length parsing compares borrowed header fields in Rust and upda
 
 Separate Content-Length header lines use a borrowed Rust comparison that preserves spelling and the cross-line trailing-comma rule. Partial responses use the same decimal conversion for the total after the last slash in Content-Range. The native `RepeatedLengthAndRangeTotal` test exercises both through the response head.
 
+HTTP request heads, response heads and trailer handlers share a Rust field-line parser. It returns byte ranges into the input. Gecko resolves the header atom and copies the requested outputs after parsing succeeds. Unit tests cover name syntax, empty values, horizontal whitespace and preservation of arbitrary value bytes for caller-specific validation.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
