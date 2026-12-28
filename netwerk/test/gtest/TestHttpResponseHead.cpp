@@ -43,6 +43,22 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
   }
 }
 
+TEST(TestHttpResponseHead, RequestMethodTransitions)
+{
+  nsHttpRequestHead request;
+  request.SetMethod("REPORT"_ns);
+  EXPECT_EQ(nsHttpRequestHead::kMethod_Custom, request.ParsedMethod());
+  EXPECT_TRUE(request.IsSafeMethod());
+  request.SetMethod("report"_ns);
+  EXPECT_FALSE(request.IsSafeMethod());
+  request.SetMethod("POST"_ns);
+  EXPECT_TRUE(request.IsPost());
+  EXPECT_FALSE(request.IsSafeMethod());
+  request.SetMethod("GET"_ns);
+  EXPECT_TRUE(request.IsGet());
+  EXPECT_TRUE(request.IsSafeMethod());
+}
+
 TEST(TestHttpResponseHead, SerializeStartLines)
 {
   nsHttpRequestHead request;

@@ -108,6 +108,8 @@ HTTP/2 and HTTP/3 length fields, transaction length checks, and HTTP response le
 
 Request and response heads append their start lines through Rust. The request writer preserves Gecko’s version fallback, and the response writer signals when HTTP/0.9 requires skipping the entire header block. The native `SerializeStartLines` test checks the resulting bytes in a prepopulated buffer.
 
+Request heads and redirects use a shared Rust method classifier. Custom WebDAV methods retain their existing safe-method handling. Redirect policy returns both the method rewrite and body-header decision, including their distinct behavior for a 303 response to GET.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

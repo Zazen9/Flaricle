@@ -57,6 +57,7 @@
 #include "mozilla/net/DocumentLoadListener.h"
 #include "mozilla/net/OpaqueResponseUtils.h"
 #include "mozilla/net/SFV.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsBufferedStreams.h"
 #include "nsCOMPtr.h"
 #include "nsCRT.h"
@@ -4968,16 +4969,9 @@ void HttpBaseChannel::PropagateReferenceIfNeeded(
 
 bool HttpBaseChannel::ShouldRewriteRedirectToGET(
     uint32_t httpStatus, nsHttpRequestHead::ParsedMethodType method) {
-  // for 301 and 302, only rewrite POST
-  if (httpStatus == 301 || httpStatus == 302) {
-    return method == nsHttpRequestHead::kMethod_Post;
-  }
-
-  // rewrite for 303 unless it was HEAD
-  if (httpStatus == 303) return method != nsHttpRequestHead::kMethod_Head;
-
-  // otherwise, such as for 307, do not rewrite
-  return false;
+  return rust_net_redirect_method(httpStatus,
+                                  static_cast<HttpMethodKind>(method))
+      .rewrite_to_get;
 }
 
 NS_IMETHODIMP
@@ -4989,14 +4983,9 @@ HttpBaseChannel::ShouldStripRequestBodyHeader(const nsACString& aMethod,
     return NS_OK;
   }
 
-  nsAutoCString method(aMethod);
-  nsHttpRequestHead::ParsedMethodType parsedMethod;
-  nsHttpRequestHead::ParseMethod(method, parsedMethod);
-  // Fetch 4.4.11, which is slightly different than the perserved method
-  // algrorithm: strip request-body-header for GET->GET redirection for 303.
   *aResult =
-      ShouldRewriteRedirectToGET(httpStatus, parsedMethod) &&
-      !(httpStatus == 303 && parsedMethod == nsHttpRequestHead::kMethod_Get);
+      rust_net_redirect_method(httpStatus, rust_net_method_kind(&aMethod))
+          .strip_body_headers;
 
   return NS_OK;
 }

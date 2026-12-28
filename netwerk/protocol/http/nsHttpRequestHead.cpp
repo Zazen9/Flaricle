@@ -311,24 +311,18 @@ void nsHttpRequestHead::SetMethod(const nsACString& method) {
 // static
 void nsHttpRequestHead::ParseMethod(const nsCString& aRawMethod,
                                     ParsedMethodType& aParsedMethod) {
-  aParsedMethod = kMethod_Custom;
-  if (!strcmp(aRawMethod.get(), "GET")) {
-    aParsedMethod = kMethod_Get;
-  } else if (!strcmp(aRawMethod.get(), "POST")) {
-    aParsedMethod = kMethod_Post;
-  } else if (!strcmp(aRawMethod.get(), "PATCH")) {
-    aParsedMethod = kMethod_Patch;
-  } else if (!strcmp(aRawMethod.get(), "OPTIONS")) {
-    aParsedMethod = kMethod_Options;
-  } else if (!strcmp(aRawMethod.get(), "CONNECT")) {
-    aParsedMethod = kMethod_Connect;
-  } else if (!strcmp(aRawMethod.get(), "HEAD")) {
-    aParsedMethod = kMethod_Head;
-  } else if (!strcmp(aRawMethod.get(), "PUT")) {
-    aParsedMethod = kMethod_Put;
-  } else if (!strcmp(aRawMethod.get(), "TRACE")) {
-    aParsedMethod = kMethod_Trace;
-  }
+  static_assert(
+      unsigned(HttpMethodKind::Custom) == unsigned(kMethod_Custom) &&
+      unsigned(HttpMethodKind::Get) == unsigned(kMethod_Get) &&
+      unsigned(HttpMethodKind::Post) == unsigned(kMethod_Post) &&
+      unsigned(HttpMethodKind::Patch) == unsigned(kMethod_Patch) &&
+      unsigned(HttpMethodKind::Options) == unsigned(kMethod_Options) &&
+      unsigned(HttpMethodKind::Connect) == unsigned(kMethod_Connect) &&
+      unsigned(HttpMethodKind::Head) == unsigned(kMethod_Head) &&
+      unsigned(HttpMethodKind::Put) == unsigned(kMethod_Put) &&
+      unsigned(HttpMethodKind::Trace) == unsigned(kMethod_Trace));
+  aParsedMethod =
+      static_cast<ParsedMethodType>(rust_net_method_kind(&aRawMethod));
 }
 
 void nsHttpRequestHead::SetOrigin(const nsACString& scheme,
@@ -345,19 +339,8 @@ void nsHttpRequestHead::SetOrigin(const nsACString& scheme,
 
 bool nsHttpRequestHead::IsSafeMethod() const {
   RecursiveMutexAutoLock mon(mRecursiveMutex);
-  // This code will need to be extended for new safe methods, otherwise
-  // they'll default to "not safe".
-  if ((mParsedMethod == kMethod_Get) || (mParsedMethod == kMethod_Head) ||
-      (mParsedMethod == kMethod_Options) || (mParsedMethod == kMethod_Trace)) {
-    return true;
-  }
-
-  if (mParsedMethod != kMethod_Custom) {
-    return false;
-  }
-
-  return (!strcmp(mMethod.get(), "PROPFIND") ||
-          !strcmp(mMethod.get(), "REPORT") || !strcmp(mMethod.get(), "SEARCH"));
+  return rust_net_method_is_safe(static_cast<HttpMethodKind>(mParsedMethod),
+                                 &mMethod);
 }
 
 void nsHttpRequestHead::Flatten(nsACString& buf, bool pruneProxyHeaders) const {
