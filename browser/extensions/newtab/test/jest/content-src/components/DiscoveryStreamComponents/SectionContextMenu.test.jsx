@@ -86,7 +86,7 @@ describe("<SectionContextMenu>", () => {
     expect(button).not.toHaveAttribute("data-l10n-args");
   });
 
-  it("should open the learn more url and record telemetry when Learn More is clicked", () => {
+  it("should open the learn more url without reporting it when Learn More is clicked", () => {
     const learnMoreUrl = "https://example.com/learn-more";
     const { container, dispatch } = renderWithStore({ learnMoreUrl });
 
@@ -98,9 +98,7 @@ describe("<SectionContextMenu>", () => {
         data: expect.objectContaining({ url: learnMoreUrl }),
       })
     );
-    expect(dispatch).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "CLICK_SECTION_LEARN_MORE" })
-    );
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("should open the block confirmation dialog when Block is clicked", () => {
@@ -116,6 +114,12 @@ describe("<SectionContextMenu>", () => {
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ type: "DIALOG_OPEN" })
     );
+    const [[dialog]] = dispatch.mock.calls;
+    expect(dialog.data.onConfirm.map(action => action.type)).toEqual([
+      "SECTION_PERSONALIZATION_SET",
+      "DIALOG_CLOSE",
+      "SHOW_TOAST_MESSAGE",
+    ]);
   });
 
   it("should unfollow the section when Unfollow is clicked", () => {
@@ -128,12 +132,13 @@ describe("<SectionContextMenu>", () => {
     });
 
     clickOption(container, "newtab-menu-section-unfollow-topic");
+    expect(dispatch).toHaveBeenCalledTimes(2);
 
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ type: "SECTION_PERSONALIZATION_SET" })
     );
     expect(dispatch).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "UNFOLLOW_SECTION" })
+      expect.objectContaining({ type: "SHOW_TOAST_MESSAGE" })
     );
   });
 });

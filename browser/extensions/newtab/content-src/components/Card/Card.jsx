@@ -190,7 +190,6 @@ export class _Card extends React.PureComponent {
       dispatch,
       contextMenuOptions,
       eventSource,
-      shouldSendImpressionStats,
     } = this.props;
     const { props } = this;
     const title = link.title || link.hostname;
@@ -286,8 +285,6 @@ export class _Card extends React.PureComponent {
                   privacyInfoUrl: props.privacyInfoUrl,
                   options: link.contextMenuOptions || contextMenuOptions,
                   site: link,
-                  siteInfo: this._getTelemetryInfo(),
-                  shouldSendImpressionStats,
                 })}
               />
             </panel-list>

@@ -767,9 +767,6 @@ export class _DSCard extends React.PureComponent {
               shim={this.props.shim}
               bookmarkGuid={this.props.bookmarkGuid}
               flightId={this.props.flightId}
-              dwellLabel={
-                this.props.flightId ? "story_sponsored" : "story_organic"
-              }
               showPrivacyInfo={!!this.props.flightId}
               onMenuUpdate={this.onMenuUpdate}
               onMenuShow={this.onMenuShow}

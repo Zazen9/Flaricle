@@ -4,7 +4,6 @@
 
 import React, { useRef } from "react";
 import { useSelector } from "react-redux";
-import { actionCreators as ac } from "common/Actions.mjs";
 import { getLinkMenuOptions } from "content-src/lib/link-menu-options.mjs";
 import { PanelListItems } from "content-src/components/LinkMenu/PanelListItems";
 import { usePanelListIsOpen } from "content-src/lib/panel-list-utils";
@@ -64,8 +63,6 @@ export function AdBannerContextMenu({
     platform,
     privacyInfoUrl,
     options: ADBANNER_CONTEXT_MENU_OPTIONS,
-    shouldSendImpressionStats: true,
-    userEvent: ac.DiscoveryStreamUserEvent,
     site: {
       // Props we want to pass on for new ad types that come from Unified Ads API
       block_key: spoc.block_key,

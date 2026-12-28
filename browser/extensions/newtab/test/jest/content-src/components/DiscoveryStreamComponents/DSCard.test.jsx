@@ -98,7 +98,7 @@ describe("<DSCard>", () => {
     renderSpy.mockRestore();
   });
 
-  it("should pair a menu Open in a New Window with its click for dwell time", () => {
+  it("opens a story from the menu without reporting its click or layout", () => {
     // DSLinkMenu is connected, so it dispatches through the store rather than
     // the dispatch prop.
     const store = createStore(combineReducers(reducers), INITIAL_STATE);
@@ -114,72 +114,13 @@ describe("<DSCard>", () => {
     storeDispatch.mockClear();
     act(() => item.click());
 
-    const [[open], [click]] = storeDispatch.mock.calls;
-    expect(open.data).toHaveProperty("dwell_label", "story_organic");
-    expect(open.data.dwell_id).toBeDefined();
-    expect(click.data.value.dwell_id).toBe(open.data.dwell_id);
-  });
-
-  describe("context menu format", () => {
-    // The "format" a menu action reports, from the user event for "Open in a
-    // New Window".
-    function menuFormat(props) {
-      const store = createStore(combineReducers(reducers), INITIAL_STATE);
-      const storeDispatch = jest.spyOn(store, "dispatch");
-      const { container } = render(
-        <Provider store={store}>
-          <DSCard
-            dispatch={dispatch}
-            {...DEFAULT_PROPS}
-            section="section_key"
-            {...props}
-          />
-        </Provider>
-      );
-      const item = container
-        .querySelector("[data-l10n-id='newtab-menu-open-new-window']")
-        .closest("panel-item");
-      storeDispatch.mockClear();
-      act(() => item.click());
-      const userEvent = storeDispatch.mock.calls
-        .map(([action]) => action)
-        .find(action => action.type === at.DISCOVERY_STREAM_USER_EVENT);
-      return userEvent.data.value.format;
-    }
-
-    let originalInnerWidth;
-    beforeEach(() => {
-      originalInnerWidth = window.innerWidth;
-      // col-1 by window width.
-      window.innerWidth = 500;
-    });
-    afterEach(() => {
-      window.innerWidth = originalInnerWidth;
-    });
-
-    it("comes from the columnLayout prop on first render", () => {
-      expect(
-        menuFormat({
-          sectionsClassNames: "col-1-medium col-4-large",
-          columnLayout: "col-4",
-        })
-      ).toBe("large-card");
-    });
-
-    it("comes from the window width without the prop", () => {
-      expect(
-        menuFormat({ sectionsClassNames: "col-1-medium col-4-large" })
-      ).toBe("medium-card");
-    });
-
-    it("supports the 5-column layout", () => {
-      expect(
-        menuFormat({
-          sectionsClassNames: "col-1-small col-5-medium",
-          columnLayout: "col-5",
-        })
-      ).toBe("medium-card");
-    });
+    expect(storeDispatch).toHaveBeenCalledTimes(1);
+    const [[open]] = storeDispatch.mock.calls;
+    expect(open.type).toBe(at.OPEN_NEW_WINDOW);
+    expect(open.data.url).toBe(DEFAULT_PROPS.url);
+    expect(open.data).not.toHaveProperty("format");
+    expect(open.data).not.toHaveProperty("dwell_label");
+    expect(open.data).not.toHaveProperty("dwell_id");
   });
 
   it("should pass onLinkClick prop", () => {

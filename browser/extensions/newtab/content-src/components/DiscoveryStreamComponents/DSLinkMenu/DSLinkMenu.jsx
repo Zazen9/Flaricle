@@ -5,7 +5,6 @@
 import { getLinkMenuOptions } from "content-src/lib/link-menu-options.mjs";
 import { PanelListItems } from "content-src/components/LinkMenu/PanelListItems";
 import { subscribePanelListToggle } from "content-src/lib/panel-list-utils";
-import { actionCreators as ac } from "common/Actions.mjs";
 import React from "react";
 import { connect } from "react-redux";
 
@@ -78,8 +77,6 @@ export class _DSLinkMenu extends React.PureComponent {
       platform: this.props.platform,
       privacyInfoUrl: this.props.privacyInfoUrl,
       options: TOP_STORIES_CONTEXT_MENU_OPTIONS,
-      shouldSendImpressionStats: true,
-      userEvent: ac.DiscoveryStreamUserEvent,
       site: {
         referrer: "https://getpocket.com/recommendations",
         title: this.props.title,
@@ -91,7 +88,6 @@ export class _DSLinkMenu extends React.PureComponent {
         shim: this.props.shim,
         bookmarkGuid: this.props.bookmarkGuid,
         flight_id: this.props.flightId,
-        dwell_label: this.props.dwellLabel,
         tile_id: this.props.tile_id,
         corpus_item_id: this.props.corpus_item_id,
         scheduled_corpus_item_id: this.props.scheduled_corpus_item_id,

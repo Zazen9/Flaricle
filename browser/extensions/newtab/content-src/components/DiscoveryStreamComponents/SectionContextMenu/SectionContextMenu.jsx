@@ -3,7 +3,6 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import React, { useRef } from "react";
-import { actionCreators as ac } from "common/Actions.mjs";
 import { getLinkMenuOptions } from "content-src/lib/link-menu-options.mjs";
 import { PanelListItems } from "content-src/components/LinkMenu/PanelListItems";
 import { usePanelListIsOpen } from "content-src/lib/panel-list-utils";
@@ -23,7 +22,6 @@ export function SectionContextMenu({
   sectionKey,
   following,
   sectionPersonalization,
-  sectionPosition,
   learnMoreUrl,
 }) {
   const SECTIONS_CONTEXT_MENU_OPTIONS = [];
@@ -44,15 +42,9 @@ export function SectionContextMenu({
     index,
     source: type.toUpperCase(),
     options: SECTIONS_CONTEXT_MENU_OPTIONS,
-    shouldSendImpressionStats: true,
-    // Section menu telemetry has always gone through the getLinkMenuOptions
-    // ac.UserEvent default, unlike the card/ad menus which use
-    // ac.DiscoveryStreamUserEvent. Keep ac.UserEvent to preserve that behavior.
-    userEvent: ac.UserEvent,
     site: {
       sectionPersonalization,
       sectionKey,
-      sectionPosition,
       title,
       learnMoreUrl,
     },

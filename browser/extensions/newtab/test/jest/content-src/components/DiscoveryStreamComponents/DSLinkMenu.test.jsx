@@ -69,15 +69,12 @@ describe("<DSLinkMenu>", () => {
       );
     });
 
-    it("should pass the card's dwell label to Open in a New Window", () => {
+    it("opens a sponsored story without sending its dwell label", () => {
       renderMenu({ ...ValidDSLinkMenuProps, dwellLabel: "story_sponsored" });
       const openInNewWindow = PanelListItems.mock.calls
         .at(-1)[0]
         .options.find(o => o.id === "newtab-menu-open-new-window");
-      expect(openInNewWindow.action.data).toHaveProperty(
-        "dwell_label",
-        "story_sponsored"
-      );
+      expect(openInNewWindow.action.data).not.toHaveProperty("dwell_label");
     });
 
     it("should build the correct menu options for recommended stories", () => {

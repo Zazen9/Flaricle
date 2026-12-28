@@ -231,34 +231,14 @@ describe("getLinkMenuOptions", () => {
         type: FAKE_SITE.type,
       },
       "newtab-menu-open-new-window": {
-        card_type: FAKE_SITE.card_type,
         referrer: FAKE_SITE.referrer,
         typedBonus: FAKE_SITE.typedBonus,
         url: FAKE_SITE.url,
-        event_source: "CONTEXT_MENU",
-        topic: undefined,
-        tile_id: undefined,
-        scheduled_corpus_item_id: undefined,
-        corpus_item_id: undefined,
-        received_rank: undefined,
-        recommended_at: undefined,
-        format: undefined,
-        is_pocket_card: false,
         is_sponsored: true,
       },
       "newtab-menu-open-new-private-window": {
-        card_type: FAKE_SITE.card_type,
         url: FAKE_SITE.url,
         referrer: FAKE_SITE.referrer,
-        event_source: "CONTEXT_MENU",
-        topic: undefined,
-        tile_id: undefined,
-        scheduled_corpus_item_id: undefined,
-        corpus_item_id: undefined,
-        received_rank: undefined,
-        recommended_at: undefined,
-        format: undefined,
-        is_pocket_card: false,
       },
       "newtab-menu-dismiss": [
         {
@@ -312,13 +292,7 @@ describe("getLinkMenuOptions", () => {
         it(`should fire a ${option.action.type} action for ${option.id} with the expected data`, () => {
           option.onClick(FAKE_EVENT);
 
-          if (option.impression && option.userEvent) {
-            expect(dispatch).toHaveBeenCalledTimes(3);
-          } else if (option.impression || option.userEvent) {
-            expect(dispatch).toHaveBeenCalledTimes(2);
-          } else {
-            expect(dispatch).toHaveBeenCalledTimes(1);
-          }
+          expect(dispatch).toHaveBeenCalledTimes(1);
 
           // option.action is dispatched
           expect(dispatch).toHaveBeenNthCalledWith(1, option.action);
@@ -331,59 +305,14 @@ describe("getLinkMenuOptions", () => {
             expect(option.action.data.onConfirm[0].data).toEqual(
               expectedActionData[option.id]
             );
-            // Test UserEvent send correct meta about item deleted
-            expect(option.action.data.onConfirm[1].data.action_position).toBe(
-              FAKE_INDEX
-            );
-            expect(option.action.data.onConfirm[1].data.source).toBe(
-              FAKE_SOURCE
-            );
+            expect(
+              option.action.data.onConfirm.map(action => action.type)
+            ).toEqual([at.DELETE_HISTORY_URL, at.DIALOG_CLOSE]);
           } else {
             expect(option.action.data).toEqual(expectedActionData[option.id]);
           }
         });
-        it(`should fire a UserEvent action for ${option.id} if configured`, () => {
-          if (option.userEvent) {
-            option.onClick(FAKE_EVENT);
-            const [, [action]] = dispatch.mock.calls;
-            // isUserEventAction: no Joi/chai schema plugin under jest, so we
-            // assert the action is a UserEvent telemetry ping by its type.
-            expect(action.type).toBe(at.TELEMETRY_USER_EVENT);
-            expect(action.data.source).toBe(FAKE_SOURCE);
-            expect(action.data.action_position).toBe(FAKE_INDEX);
-            expect(action.data.value.card_type).toBe(FAKE_SITE.type);
-          }
-        });
-        it(`should send impression stats for ${option.id}`, () => {
-          if (option.impression) {
-            option.onClick(FAKE_EVENT);
-            const [, , [action]] = dispatch.mock.calls;
-            expect(action).toEqual(option.impression);
-          }
-        });
       });
-    it(`should not send impression stats if not configured`, () => {
-      const fakeOptions = getLinkMenuOptions({
-        site: FAKE_SITE,
-        dispatch,
-        index: FAKE_INDEX,
-        options: propOptions,
-        source: FAKE_SOURCE,
-        shouldSendImpressionStats: false,
-      });
-
-      fakeOptions
-        .filter(o => o.type !== "separator")
-        .forEach(option => {
-          if (option.impression) {
-            option.onClick(FAKE_EVENT);
-            expect(dispatch).toHaveBeenCalledTimes(2);
-            expect(dispatch.mock.calls[0][0]).not.toBe(option.impression);
-            expect(dispatch.mock.calls[1][0]).not.toBe(option.impression);
-            dispatch.mockClear();
-          }
-        });
-    });
     it(`should pin a SPOC with all of the site details sent`, () => {
       const pinSpocTopSite = "PinTopSite";
       const spocOptions = getLinkMenuOptions({
@@ -401,13 +330,7 @@ describe("getLinkMenuOptions", () => {
       const [pinSpocOption] = spocOptions;
       pinSpocOption.onClick(FAKE_EVENT);
 
-      if (pinSpocOption.impression && pinSpocOption.userEvent) {
-        expect(dispatch).toHaveBeenCalledTimes(3);
-      } else if (pinSpocOption.impression || pinSpocOption.userEvent) {
-        expect(dispatch).toHaveBeenCalledTimes(2);
-      } else {
-        expect(dispatch).toHaveBeenCalledTimes(1);
-      }
+      expect(dispatch).toHaveBeenCalledTimes(1);
 
       // option.action is dispatched
       expect(dispatch).toHaveBeenNthCalledWith(1, pinSpocOption.action);
@@ -443,7 +366,7 @@ describe("getLinkMenuOptions", () => {
 
       blockUrlOption.onClick(FAKE_EVENT);
 
-      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(dispatch).toHaveBeenCalledTimes(1);
       expect(dispatch).toHaveBeenNthCalledWith(1, blockUrlOption.action);
       const expected = {
         url: site.url,
@@ -487,7 +410,7 @@ describe("getLinkMenuOptions", () => {
 
       blockUrlOption.onClick(FAKE_EVENT);
 
-      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(dispatch).toHaveBeenCalledTimes(1);
       expect(dispatch).toHaveBeenNthCalledWith(1, blockUrlOption.action);
       const expected = {
         url: site.url,
@@ -507,55 +430,23 @@ describe("getLinkMenuOptions", () => {
     });
   });
 
-  describe("OpenInNewWindow dwell time", () => {
-    function openInNewWindow(site) {
+  it.each(["story_organic", "topsite_organic"])(
+    "opens %s without dwell tracking",
+    dwell_label => {
       const dispatch = jest.fn();
-      const options = getLinkMenuOptions({
-        site,
-        dispatch,
-        index: 3,
+      const [option] = getLinkMenuOptions({
+        site: { url: "https://example.com/", dwell_label },
         options: ["OpenInNewWindow"],
-        source: "CARDGRID",
+        dispatch,
       });
-      options[0].onClick({});
-      const [[action], [userEvent]] = dispatch.mock.calls;
-      return { action, userEvent };
-    }
-
-    it("should give a story's window and its user event the same dwell_id", () => {
-      const site = { url: "https://example.com", dwell_label: "story_organic" };
-      const first = openInNewWindow(site);
-      const second = openInNewWindow(site);
-
-      expect(first.action.data.dwell_label).toBe("story_organic");
-      expect(first.action.data.dwell_id).toBeDefined();
-      expect(first.userEvent.data.value.dwell_id).toBe(
-        first.action.data.dwell_id
-      );
-      expect(second.action.data.dwell_id).not.toBe(first.action.data.dwell_id);
-    });
-
-    it("should label a top site's window without a dwell_id", () => {
-      const { action, userEvent } = openInNewWindow({
-        url: "https://example.com",
-        dwell_label: "topsite_organic",
-      });
-
-      expect(action.data.dwell_label).toBe("topsite_organic");
-      expect(action.data).not.toHaveProperty("dwell_id");
-      expect(userEvent.data.value).not.toHaveProperty("dwell_id");
-    });
-
-    it("should leave an unlabelled window out of dwell time", () => {
-      const { action, userEvent } = openInNewWindow({
-        url: "https://example.com",
-      });
-
+      option.onClick();
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      const [[action]] = dispatch.mock.calls;
+      expect(action.data.url).toBe("https://example.com/");
       expect(action.data).not.toHaveProperty("dwell_label");
       expect(action.data).not.toHaveProperty("dwell_id");
-      expect(userEvent.data.value).not.toHaveProperty("dwell_id");
-    });
-  });
+    }
+  );
 
   describe("ReportTileAd", () => {
     function clickReportTileAd(site) {

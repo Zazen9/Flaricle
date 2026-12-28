@@ -56,16 +56,9 @@ async function openNewtabWithTopSites() {
   return tab;
 }
 
-/**
- * Checks the topsites.click recorded for an open. Train-hopped onto a Firefox
- * whose schema lacks the new extras, newtab records no click at all.
- *
- * @param {string} background The expected background extra.
- */
-function checkTopSiteClick(background) {
-  let clicks = Glean.topsites.click.testGetValue() ?? [];
-  is(clicks.length, 1, "Recorded 1 topsites.click");
-  is(clicks[0].extra.background, background, "Recorded the background extra");
+function checkNoTopSiteClick() {
+  const clicks = Glean.topsites.click.testGetValue() ?? [];
+  is(clicks.length, 0, "Opening the top site recorded no click");
 }
 
 add_setup(async function () {
@@ -106,7 +99,7 @@ add_task(async function test_open_link_in_tab_notifies() {
     notified.createdTabBrowser,
     "A background open is not selected when notified"
   );
-  checkTopSiteClick("true");
+  checkNoTopSiteClick();
 
   BrowserTestUtils.removeTab(openedTab);
   BrowserTestUtils.removeTab(tab);
@@ -136,7 +129,7 @@ add_task(async function test_open_link_in_foreground_tab_is_selected() {
     notified.createdTabBrowser,
     "A foreground open is already selected when notified"
   );
-  checkTopSiteClick("false");
+  checkNoTopSiteClick();
 
   BrowserTestUtils.removeTab(openedTab);
   BrowserTestUtils.removeTab(tab);
@@ -165,7 +158,7 @@ add_task(async function test_open_link_in_window_notifies() {
     newWindow.gBrowser.selectedBrowser,
     "Notified the new window's browser"
   );
-  checkTopSiteClick("false");
+  checkNoTopSiteClick();
 
   await BrowserTestUtils.closeWindow(newWindow);
   BrowserTestUtils.removeTab(tab);
@@ -174,13 +167,9 @@ add_task(async function test_open_link_in_window_notifies() {
 const STORY_SELECTOR = "[data-section-id='topstories'] .ds-card-link";
 let storyTab;
 
-/**
- * @returns {object|undefined} Extras of the recorded pocket.click.
- */
-function recordedStoryClick() {
-  let clicks = Glean.pocket.click.testGetValue() ?? [];
-  is(clicks.length, 1, "Recorded 1 pocket.click");
-  return clicks.at(-1)?.extra;
+function checkNoStoryClick() {
+  const clicks = Glean.pocket.click.testGetValue() ?? [];
+  is(clicks.length, 0, "Opening the story recorded no click");
 }
 
 test_newtab({
@@ -223,13 +212,7 @@ test_newtab({
     let newTabPromise = BrowserTestUtils.waitForNewTab(gBrowser, STORY_LINK);
     await openFromContextMenu(browser, STORY_SELECTOR, "context-openlinkintab");
     BrowserTestUtils.removeTab(await newTabPromise);
-    let extra = recordedStoryClick();
-    is(
-      extra?.event_source,
-      "BROWSER_CONTEXT_MENU_OR_MIDDLE_CLICK",
-      "Recorded the context menu open"
-    );
-    is(extra?.position, "0", "Recorded the position the card reported");
+    checkNoStoryClick();
 
     Services.fog.testResetFOG();
     newTabPromise = BrowserTestUtils.waitForNewTab(gBrowser, STORY_LINK);
@@ -239,12 +222,7 @@ test_newtab({
       browser
     );
     BrowserTestUtils.removeTab(await newTabPromise);
-    extra = recordedStoryClick();
-    is(
-      extra?.event_source,
-      "BROWSER_CONTEXT_MENU_OR_MIDDLE_CLICK",
-      "Recorded the middle-click open"
-    );
+    checkNoStoryClick();
 
     sinon.restore();
   },

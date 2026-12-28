@@ -6,7 +6,6 @@ import {
   actionCreators as ac,
   actionTypes as at,
 } from "../../common/Actions.mjs";
-import { nextDwellId } from "./dwell-id.mjs";
 
 const _OpenInPrivateWindow = site => ({
   id: "newtab-menu-open-new-private-window",
@@ -14,28 +13,10 @@ const _OpenInPrivateWindow = site => ({
   action: ac.OnlyToMain({
     type: at.OPEN_PRIVATE_WINDOW,
     data: {
-      card_type: site.card_type,
       url: site.url,
       referrer: site.referrer,
-      event_source: "CONTEXT_MENU",
-      topic: site.topic,
-      tile_id: site.tile_id,
-      scheduled_corpus_item_id: site.scheduled_corpus_item_id,
-      corpus_item_id: site.corpus_item_id,
-      received_rank: site.received_rank,
-      recommended_at: site.recommended_at,
-      format: site.format,
-      is_pocket_card: site.type === "CardGrid",
-      ...(site.section
-        ? {
-            section: site.section,
-            section_position: site.section_position,
-            is_section_followed: site.is_section_followed,
-          }
-        : {}),
     },
   }),
-  userEvent: "OPEN_PRIVATE_WINDOW",
 });
 
 /**
@@ -52,7 +33,6 @@ export const LinkMenuOptions = {
     action: {
       type: at.SHOW_PRIVACY_INFO,
     },
-    userEvent: "SHOW_PRIVACY_INFO",
   }),
   AboutSponsored: site => ({
     id: "newtab-menu-show-privacy-info",
@@ -66,7 +46,6 @@ export const LinkMenuOptions = {
         block_key: site.block_key,
       },
     }),
-    userEvent: "TOPSITE_SPONSOR_INFO",
   }),
   RemoveBookmark: site => ({
     id: "newtab-menu-remove-bookmark",
@@ -75,7 +54,6 @@ export const LinkMenuOptions = {
       type: at.DELETE_BOOKMARK_BY_ID,
       data: site.bookmarkGuid,
     }),
-    userEvent: "BOOKMARK_DELETE",
   }),
   AddBookmark: site => ({
     id: "newtab-menu-bookmark",
@@ -84,7 +62,6 @@ export const LinkMenuOptions = {
       type: at.BOOKMARK_URL,
       data: { url: site.url, title: site.title, type: site.type },
     }),
-    userEvent: "BOOKMARK_ADD",
   }),
   OpenInNewWindow: site => ({
     id: "newtab-menu-open-new-window",
@@ -92,33 +69,12 @@ export const LinkMenuOptions = {
     action: ac.AlsoToMain({
       type: at.OPEN_NEW_WINDOW,
       data: {
-        card_type: site.card_type,
+        url: site.url,
         referrer: site.referrer,
         typedBonus: site.typedBonus,
-        url: site.url,
         is_sponsored: !!site.sponsored_tile_id,
-        event_source: "CONTEXT_MENU",
-        topic: site.topic,
-        tile_id: site.tile_id,
-        scheduled_corpus_item_id: site.scheduled_corpus_item_id,
-        corpus_item_id: site.corpus_item_id,
-        received_rank: site.received_rank,
-        recommended_at: site.recommended_at,
-        format: site.format,
-        ...(site.flight_id ? { flight_id: site.flight_id } : {}),
-        // Opts the window this opens into newtab.opened_page_dwell_time.
-        ...(site.dwell_label ? { dwell_label: site.dwell_label } : {}),
-        is_pocket_card: site.type === "CardGrid",
-        ...(site.section
-          ? {
-              section: site.section,
-              section_position: site.section_position,
-              is_section_followed: site.is_section_followed,
-            }
-          : {}),
       },
     }),
-    userEvent: "OPEN_NEW_WINDOW",
   }),
 
   // This blocks the url for regular stories,
@@ -173,7 +129,6 @@ export const LinkMenuOptions = {
           : {}),
       })),
     }),
-    userEvent: "BLOCK",
   }),
 
   // This is the "Dismiss" action for leaderboard/billboard ads.
@@ -184,7 +139,6 @@ export const LinkMenuOptions = {
       type: at.BLOCK_URL,
       data: [site],
     }),
-    userEvent: "BLOCK",
   }),
 
   // This is an option for web extentions which will result in remove items from
@@ -199,7 +153,7 @@ export const LinkMenuOptions = {
       action_position: index,
     }),
   }),
-  DeleteUrl: (site, index, eventSource, isEnabled, siteInfo) => ({
+  DeleteUrl: (site, index, eventSource) => ({
     id: "newtab-menu-delete-history",
     icon: "delete",
     ariaHasPopup: "dialog",
@@ -216,12 +170,6 @@ export const LinkMenuOptions = {
               original_url: site.original_url,
             },
           }),
-          ac.UserEvent(
-            Object.assign(
-              { event: "DELETE", source: eventSource, action_position: index },
-              siteInfo
-            )
-          ),
           // Also broadcast that this url has been deleted so that
           // the confirmation dialog knows it needs to disappear now.
           ac.AlsoToMain({
@@ -238,7 +186,6 @@ export const LinkMenuOptions = {
         icon: "modal-delete",
       },
     },
-    userEvent: "DIALOG_OPEN",
   }),
   ShowFile: site => ({
     id: "newtab-menu-show-file",
@@ -291,7 +238,6 @@ export const LinkMenuOptions = {
         index,
       },
     }),
-    userEvent: "PIN",
   }),
   UnpinTopSite: site => ({
     id: "newtab-menu-unpin",
@@ -300,7 +246,6 @@ export const LinkMenuOptions = {
       type: at.TOP_SITES_UNPIN,
       data: { site: { url: site.url } },
     }),
-    userEvent: "UNPIN",
   }),
   EditTopSite: (site, index) => ({
     id: "newtab-menu-edit-topsites",
@@ -331,12 +276,7 @@ export const LinkMenuOptions = {
       : LinkMenuOptions.PinTopSite(site, index),
   OpenInPrivateWindow: (site, index, eventSource, isEnabled) =>
     isEnabled ? _OpenInPrivateWindow(site) : LinkMenuOptions.EmptyItem(),
-  SectionBlock: ({
-    sectionPersonalization,
-    sectionKey,
-    sectionPosition,
-    title,
-  }) => ({
+  SectionBlock: ({ sectionPersonalization, sectionKey, title }) => ({
     id: "newtab-menu-section-block",
     icon: "delete",
     ariaHasPopup: "dialog",
@@ -356,15 +296,6 @@ export const LinkMenuOptions = {
                 isFollowed: false,
                 title,
               },
-            },
-          }),
-          // Telemetry
-          ac.OnlyToMain({
-            type: at.BLOCK_SECTION,
-            data: {
-              section: sectionKey,
-              section_position: sectionPosition,
-              event_source: "CONTEXT_MENU",
             },
           }),
           // Also broadcast that this section has been blocked so that
@@ -398,28 +329,14 @@ export const LinkMenuOptions = {
         cancel_button_string_id: "newtab-section-block-cancel-button",
       },
     },
-    userEvent: "DIALOG_OPEN",
   }),
-  SectionUnfollow: ({
-    sectionPersonalization,
-    sectionKey,
-    sectionPosition,
-    title,
-  }) => ({
+  SectionUnfollow: ({ sectionPersonalization, sectionKey, title }) => ({
     id: "newtab-menu-section-unfollow-topic",
     action: ac.AlsoToMain({
       type: at.SECTION_PERSONALIZATION_SET,
       data: (({ [sectionKey]: _sectionKey, ...remaining }) => remaining)(
         sectionPersonalization
       ),
-    }),
-    impression: ac.OnlyToMain({
-      type: at.UNFOLLOW_SECTION,
-      data: {
-        section: sectionKey,
-        section_position: sectionPosition,
-        event_source: "CONTEXT_MENU",
-      },
     }),
     toast: ac.OnlyToOneContent(
       {
@@ -432,12 +349,10 @@ export const LinkMenuOptions = {
       },
       "ActivityStream:Content"
     ),
-    userEvent: "SECTION_UNFOLLOW",
   }),
   ManageSponsoredContent: () => ({
     id: "newtab-menu-manage-sponsored-content",
     action: ac.OnlyToMain({ type: at.SETTINGS_OPEN }),
-    userEvent: "OPEN_NEWTAB_PREFS",
   }),
   SectionLearnMore: ({ learnMoreUrl }) => ({
     id: "newtab-menu-section-learn-more",
@@ -445,11 +360,6 @@ export const LinkMenuOptions = {
       type: at.OPEN_LINK,
       data: { url: learnMoreUrl },
     }),
-    impression: ac.OnlyToMain({
-      type: at.CLICK_SECTION_LEARN_MORE,
-      data: {},
-    }),
-    userEvent: "CLICK_SECTION_LEARN_MORE",
   }),
   // eslint-disable-next-line max-params
   OurSponsorsAndYourPrivacy: (
@@ -468,7 +378,6 @@ export const LinkMenuOptions = {
         url: privacyInfoUrl,
       },
     }),
-    userEvent: "CLICK_PRIVACY_INFO",
   }),
   ReportAd: site => {
     return {
@@ -533,9 +442,8 @@ const DEFAULT_SITE_MENU_OPTIONS = [
 
 /**
  * Turns a list of option keys (e.g. "CheckPinTopSite") into concrete
- * LinkMenuOptions entries with onClick handlers wired up to dispatch/
- * telemetry. Shared by any menu renderer (ContextMenu- or panel-list-based)
- * that needs the same option-building behavior.
+ * LinkMenuOptions entries with onClick handlers that dispatch the selected
+ * action. Both ContextMenu and panel-list renderers use these entries.
  */
 export function getLinkMenuOptions(props) {
   const {
@@ -543,13 +451,10 @@ export function getLinkMenuOptions(props) {
     index,
     source,
     isPrivateBrowsingEnabled,
-    siteInfo,
     platform,
     privacyInfoUrl,
     dispatch,
     options,
-    shouldSendImpressionStats,
-    userEvent = ac.UserEvent,
   } = props;
 
   // Handle special case of default site
@@ -565,20 +470,13 @@ export function getLinkMenuOptions(props) {
         index,
         source,
         isPrivateBrowsingEnabled,
-        siteInfo,
+        undefined,
         platform,
         privacyInfoUrl
       )
     )
     .map(option => {
-      const {
-        action,
-        impression,
-        toast,
-        id,
-        type,
-        userEvent: eventName,
-      } = option;
+      const { action, toast, id, type } = option;
       if (!type && id) {
         option.onClick = (event = {}) => {
           const { ctrlKey, metaKey, shiftKey, button } = event;
@@ -591,73 +489,9 @@ export function getLinkMenuOptions(props) {
               action.data
             );
           }
-          // A fresh id per open, shared with the user event below, so the
-          // dwell time on a story can find the click it belongs to.
-          const dwellId = action.data?.dwell_label?.startsWith("story_")
-            ? nextDwellId()
-            : undefined;
-          if (dwellId) {
-            action.data = { ...action.data, dwell_id: dwellId };
-          }
           dispatch(action);
           if (toast) {
             dispatch(toast);
-          }
-          if (eventName) {
-            let value;
-            // Bug 1958135: Pass additional info to ac.OPEN_NEW_WINDOW event
-            if (
-              action.type === "OPEN_NEW_WINDOW" ||
-              action.type === "OPEN_PRIVATE_WINDOW"
-            ) {
-              const {
-                card_type,
-                corpus_item_id,
-                event_source,
-                format,
-                is_section_followed,
-                received_rank,
-                recommended_at,
-                scheduled_corpus_item_id,
-                section_position,
-                section,
-                selected_topics,
-                tile_id,
-                topic,
-              } = action.data;
-
-              value = {
-                card_type,
-                corpus_item_id,
-                event_source,
-                format,
-                received_rank,
-                recommended_at,
-                scheduled_corpus_item_id,
-                ...(section
-                  ? { is_section_followed, section_position, section }
-                  : {}),
-                selected_topics: selected_topics ? selected_topics : "",
-                tile_id,
-                topic,
-                ...(dwellId ? { dwell_id: dwellId } : {}),
-              };
-            } else {
-              value = { card_type: site.flight_id ? "spoc" : "organic" };
-            }
-            const userEventData = Object.assign(
-              {
-                event: eventName,
-                source,
-                action_position: index,
-                value,
-              },
-              siteInfo
-            );
-            dispatch(userEvent(userEventData));
-            if (impression && shouldSendImpressionStats) {
-              dispatch(impression);
-            }
           }
         };
       }

@@ -494,26 +494,6 @@ export class TopSite extends React.PureComponent {
     }
   }
 
-  /**
-   * Report to telemetry additional information about the item.
-   */
-  _getTelemetryInfo() {
-    const value = { icon_type: this.props.link.iconType };
-    // Filter out "not_pinned" type for being the default
-    if (this.props.link.isPinned) {
-      value.card_type = "pinned";
-    }
-    if (this.props.link.searchTopSite) {
-      // Set the card_type as "search" regardless of its pinning status
-      value.card_type = "search";
-      value.search_vendor = this.props.link.hostname;
-    }
-    if (isSponsored(this.props.link)) {
-      value.card_type = "spoc";
-    }
-    return { value };
-  }
-
   onLinkClick(event) {
     // Specially handle a top site link click for "typed" frecency bonus as
     // specified as a property on the link.
@@ -587,7 +567,6 @@ export class TopSite extends React.PureComponent {
       privacyInfoUrl: props.privacyInfoUrl,
       options: menuOptions,
       site: link,
-      siteInfo: this._getTelemetryInfo(),
     });
 
     return (
