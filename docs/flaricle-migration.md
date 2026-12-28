@@ -100,6 +100,8 @@ Live HTTP transactions use Rust to locate the status line across input fragments
 
 At the end of each header block Rust classifies the status. A 101 upgrade completes the headers while retaining informational-response timing. A 103 can notify the Early Hints observer before Gecko waits for the next response. Other 1xx codes also resume status detection. Rust unit coverage checks the class boundaries, and `SwitchingProtocolsCompletesHeadersAfterDetach` exercises the native transaction path.
 
+Rust splits unchunked HTTP body reads at the content-length boundary and returns surplus bytes to Gecko. It preserves close-delimited bodies and the legacy HTTP/1.0 allowance for an understated length. Unit cases cover short and excess reads, empty bodies and signed byte-count limits.
+
 Rust decides whether 408, 421 and 425 responses trigger retries and when a 425 permits connection reuse. Gecko supplies the connection state, measures time since the last write and applies DNS, keep-alive and early-data changes. Unit cases cover the one-second HTTP/1 timeout boundary, sticky connections, streaming uploads, repeated attempts and multiplexed early-data retries.
 
 HTTP transaction restart eligibility runs in Rust. Gecko supplies the streaming request position, attempt count and shutdown state before rewinding or dispatching a request. `replayability_and_attempt_limit_precede_shutdown` covers unreadable positions, consumed uploads, attempt limits and error precedence.

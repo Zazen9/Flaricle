@@ -2701,34 +2701,17 @@ nsresult nsHttpTransaction::HandleContent(char* buf, uint32_t count,
     rv = mChunkedDecoder->HandleChunkedContent(buf, count, contentRead,
                                                contentRemaining);
     if (NS_FAILED(rv)) return rv;
-  } else if (mContentLength >= int64_t(0)) {
-    // HTTP/1.0 servers have been known to send erroneous Content-Length
-    // headers. So, unless the connection is persistent, we must make
-    // allowances for a possibly invalid Content-Length header. Thus, if
-    // NOT persistent, we simply accept everything in |buf|.
-    if (mConnection->IsPersistent() || mPreserveStream ||
-        mHttpVersion >= HttpVersion::v1_1) {
-      int64_t remaining = mContentLength - mContentRead;
-      *contentRead = uint32_t(std::min<int64_t>(count, remaining));
-      *contentRemaining = count - *contentRead;
-    } else {
-      *contentRead = count;
-      // mContentLength might need to be increased...
-      int64_t position = mContentRead + int64_t(count);
-      if (position > mContentLength) {
-        mContentLength = position;
-        // mResponseHead->SetContentLength(mContentLength);
-      }
-    }
-  } else {
-    // when we are just waiting for the server to close the connection...
-    // (no explicit content-length given)
-    *contentRead = count;
-  }
-
-  if (*contentRead) {
-    // update count of content bytes read and report progress...
     mContentRead += *contentRead;
+  } else {
+    const bool enforceLength =
+        mContentLength >= 0 && (mPreserveStream ||
+                                mHttpVersion >= HttpVersion::v1_1 ||
+                                mConnection->IsPersistent());
+    if (!rust_net_read_http_body(count, enforceLength, &mContentLength,
+                                 &mContentRead, contentRead)) {
+      return NS_ERROR_FILE_TOO_BIG;
+    }
+    *contentRemaining = count - *contentRead;
   }
 
   LOG1(
