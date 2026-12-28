@@ -108,6 +108,8 @@ Rust applies the configured framing policy when an explicitly framed response cl
 
 Rust splits unchunked HTTP body reads at the content-length boundary and returns surplus bytes to Gecko. It preserves close-delimited bodies and the legacy HTTP/1.0 allowance for an understated length. Unit cases cover short and excess reads, empty bodies and signed byte-count limits.
 
+Rust classifies response-start status codes for protocol upgrades, empty bodies and retry handling. Gecko applies these actions after its existing WebTransport and proxy checks.
+
 Rust decides whether 408, 421 and 425 responses trigger retries and when a 425 permits connection reuse. Gecko supplies the connection state, measures time since the last write and applies DNS, keep-alive and early-data changes. Unit cases cover the one-second HTTP/1 timeout boundary, sticky connections, streaming uploads, repeated attempts and multiplexed early-data retries.
 
 HTTP transaction restart eligibility runs in Rust. Gecko supplies the streaming request position, attempt count and shutdown state before rewinding or dispatching a request. `replayability_and_attempt_limit_precede_shutdown` covers unreadable positions, consumed uploads, attempt limits and error precedence.

@@ -2,6 +2,29 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+#[derive(Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum HttpResponseStart {
+    Ordinary,
+    SwitchProtocols,
+    NoBody,
+    RequestTimeout,
+    Misdirected,
+    TooEarly,
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_response_start(status: u16) -> HttpResponseStart {
+    match status {
+        101 => HttpResponseStart::SwitchProtocols,
+        204 | 205 | 304 => HttpResponseStart::NoBody,
+        408 => HttpResponseStart::RequestTimeout,
+        421 => HttpResponseStart::Misdirected,
+        425 => HttpResponseStart::TooEarly,
+        _ => HttpResponseStart::Ordinary,
+    }
+}
+
 /// Split an unchunked socket read at the declared body boundary. Old
 /// nonpersistent HTTP/1.0 servers can understate the length, so Gecko allows
 /// their observed body to grow unless the stream is reserved for an upgrade.
@@ -65,6 +88,26 @@ pub extern "C" fn rust_net_report_partial_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_dispatch_preserves_upgrade_body_and_retry_behavior() {
+        use HttpResponseStart::*;
+        for (status, action) in [
+            (100, Ordinary),
+            (101, SwitchProtocols),
+            (200, Ordinary),
+            (204, NoBody),
+            (205, NoBody),
+            (206, Ordinary),
+            (304, NoBody),
+            (408, RequestTimeout),
+            (421, Misdirected),
+            (425, TooEarly),
+            (500, Ordinary),
+        ] {
+            assert_eq!(rust_net_response_start(status), action);
+        }
+    }
 
     #[test]
     fn incomplete_body_enforcement_depends_on_the_framing_mode() {

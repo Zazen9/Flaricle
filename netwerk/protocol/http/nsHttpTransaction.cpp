@@ -2511,18 +2511,17 @@ nsresult nsHttpTransaction::HandleContentStart() {
     }
 
     if (!responseChecked) {
-      // check if this is a no-content response
-      switch (mResponseHead->Status()) {
-        case 101:
+      switch (rust_net_response_start(mResponseHead->Status())) {
+        case HttpResponseStart::Ordinary:
+          break;
+        case HttpResponseStart::SwitchProtocols:
           mPreserveStream = true;
           [[fallthrough]];  // to other no content cases:
-        case 204:
-        case 205:
-        case 304:
+        case HttpResponseStart::NoBody:
           mNoContent = true;
           LOG(("this response should not contain a body.\n"));
           break;
-        case 408: {
+        case HttpResponseStart::RequestTimeout: {
           LOG(("408 Server Timeouts"));
 
           const bool multiplexed = mConnection->Version() >= HttpVersion::v2_0;
@@ -2538,7 +2537,7 @@ nsresult nsHttpTransaction::HandleContentStart() {
           }
           break;
         }
-        case 421:
+        case HttpResponseStart::Misdirected:
           LOG(("Misdirected Request.\n"));
           gHttpHandler->ClearHostMapping(mConnInfo);
 
@@ -2553,7 +2552,7 @@ nsresult nsHttpTransaction::HandleContentStart() {
             return NS_ERROR_NET_RESET;
           }
           break;
-        case 425: {
+        case HttpResponseStart::TooEarly: {
           LOG(("Too Early."));
           const auto action = rust_net_retry_too_early(
               mEarlyDataDisposition == EARLY_425, mDoNotTryEarlyData,
