@@ -150,7 +150,7 @@ add_task(async function test_new_writes_are_plaintext_when_pref_disabled() {
   await IOUtils.remove(Paths.clean, { ignoreAbsent: true });
 });
 
-add_task(async function test_corrupt_encrypted_file_records_telemetry() {
+add_task(async function test_corrupt_encrypted_file_is_skipped_privately() {
   await SessionFile.wipe();
   setEncryptionPref(true);
   Services.fog.testResetFOG();
@@ -177,17 +177,9 @@ add_task(async function test_corrupt_encrypted_file_records_telemetry() {
     "corrupt file was skipped, no backup available"
   );
 
-  let events = Glean.sessionRestore.backupCanBeLoadedSessionFile.testGetValue();
-  let cleanEvent = events.find(e => e.extra.path_key === "clean");
-  Assert.ok(cleanEvent, "telemetry event recorded for corrupt file");
+  Assert.equal(result.noFilesFound, false);
   Assert.equal(
-    cleanEvent.extra.can_load,
-    "false",
-    "corrupt file reported as not loadable"
-  );
-  Assert.equal(
-    cleanEvent.extra.loadfail_reason,
-    "Decryption error",
-    "failure reason is decryption error"
+    Glean.sessionRestore.backupCanBeLoadedSessionFile.testGetValue(),
+    null
   );
 });

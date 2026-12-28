@@ -209,11 +209,9 @@ export class SessionFile {
 
     // Attempt to load by order of priority from the various backups
     for (let key of loadOrder) {
-      let corrupted = false;
       let exists = true;
       try {
         let path;
-        let startMs = Date.now();
 
         // Always attempt decryption: encrypted files written while the
         // encryption pref was on must be readable even when it is off, and
@@ -271,13 +269,6 @@ export class SessionFile {
             path,
             ". Wrong format/version: " + JSON.stringify(parsed.version) + "."
           );
-          Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-            can_load: "false",
-            path_key: key,
-            loadfail_reason:
-              "Wrong format/version: " + JSON.stringify(parsed.version) + ".",
-          });
-          corrupted = true;
           continue;
         }
         result = {
@@ -286,14 +277,6 @@ export class SessionFile {
           parsed,
           useOldExtension,
         };
-        Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-          can_load: "true",
-          path_key: key,
-          loadfail_reason: "N/A",
-        });
-        Glean.sessionRestore.readFile.accumulateSingleSample(
-          Date.now() - startMs
-        );
         lazy.sessionStoreLogger.debug(`Successful file read of ${key} file`);
         break;
       } catch (ex) {
@@ -306,19 +289,8 @@ export class SessionFile {
             `Decryption error when reading session file: ${key}`,
             ex
           );
-          corrupted = true;
-          Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-            can_load: "false",
-            path_key: key,
-            loadfail_reason: `Decryption error`,
-          });
         } else if (DOMException.isInstance(ex) && ex.name == "NotFoundError") {
           exists = false;
-          Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-            can_load: "false",
-            path_key: key,
-            loadfail_reason: "File doesn't exist.",
-          });
           // A file not existing can be normal and expected.
           lazy.sessionStoreLogger.debug(
             `Can't read session file which doesn't exist: ${key}`
@@ -327,64 +299,32 @@ export class SessionFile {
           DOMException.isInstance(ex) &&
           ex.name == "NotReadableError"
         ) {
-          // The file might incorrectly jsonlz4 encoded
-          // We'll count it as "corrupted".
           lazy.sessionStoreLogger.error(
             `NotReadableError when reading session file: ${key}`,
             ex
           );
-          corrupted = true;
-          Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-            can_load: "false",
-            path_key: key,
-            loadfail_reason: ` ${ex.name}: Could not read session file`,
-          });
         } else if (
           DOMException.isInstance(ex) &&
           ex.name == "NotAllowedError"
         ) {
-          // The file might be inaccessible due to wrong permissions
-          // or similar failures. We'll just count it as "corrupted".
           lazy.sessionStoreLogger.error(
             `NotAllowedError when reading session file: ${key}`,
             ex
           );
-          corrupted = true;
-          Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-            can_load: "false",
-            path_key: key,
-            loadfail_reason: ` ${ex.name}: Could not read session file`,
-          });
         } else if (ex instanceof SyntaxError) {
           lazy.sessionStoreLogger.error(
             "Corrupt session file (invalid JSON found) ",
             ex,
             ex.stack
           );
-          // File is corrupted, try next file
-          corrupted = true;
-          Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-            can_load: "false",
-            path_key: key,
-            loadfail_reason: ` ${ex.name}: Corrupt session file (invalid JSON found)`,
-          });
         } else {
-          corrupted = true;
           lazy.sessionStoreLogger.error(
             `Unexpected error when reading session file: ${key}`,
             ex
           );
-          Glean.sessionRestore.backupCanBeLoadedSessionFile.record({
-            can_load: "false",
-            path_key: key,
-            loadfail_reason: ` ${ex.name}: Could not read session file`,
-          });
         }
       } finally {
         fileStates[key] = exists ? "present" : "absent";
-        if (exists) {
-          Glean.sessionRestore.corruptFile[corrupted ? "true" : "false"].add();
-        }
       }
     }
     return { result, fileStates };
@@ -435,10 +375,6 @@ export class SessionFile {
     let noFilesFound = !Object.values(fileStates).some(
       state => state == "present"
     );
-
-    // All files are corrupted if files found but none could deliver a result.
-    let allCorrupt = !noFilesFound && !result;
-    Glean.sessionRestore.allFilesCorrupt[allCorrupt ? "true" : "false"].add();
 
     if (!result) {
       // If everything fails, start with an empty session.
