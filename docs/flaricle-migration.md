@@ -180,6 +180,14 @@ Outgoing HTTP/1 requests now serialize the start line, selected headers and opti
 
 Response serialization also writes the status line and eligible fields together. The original network-header block remains a separate cache record. The native `CachedResponseWireFormat` case checks an empty block, pruning, exact CRLF boundaries and a disk-cache format round trip.
 
+### Overnight handoff for the 100-commit batch
+
+The batch starts immediately after `f664cb223412` on `Flaricle`. The last code commit is `de9d6e292d90`. Response-start dispatch, transfer-coding classification, unchunked reads, partial-transfer policy and response cache directives are wired into the live HTTP path. The generated Rust/C++ declarations were inspected. Compilation, runtime tests and paired performance measurements for this tip are pending. Earlier baseline results below refer to earlier builds.
+
+Resume on `Flaricle` with `nsHttpChunkedDecoder::ParseChunkSize` and its caller `ParseChunkRemaining`. Map how the decoder handles split size lines, chunk extensions, strict proxy CRLF settings, overflow and trailers before porting the parser. Keep the buffer and trailer ownership boundary explicit. Remove the remaining chunk line-ending metric and update its dedicated telemetry test while retaining protocol behavior tests. Add Rust cases for the input boundaries as part of the port.
+
+At batch validation, rebuild the Linux ARM64 browser through Mach, run the `netwerk_helper` unit cases and the networking xpcshell coverage including `test_chunked_responses.js`, `test_cache-control_request.js`, `test_servers.js` and `test_http_traffic_metrics_removed.js`. Package the rebuilt binary before repeating the signed Bitwarden and AdGuard checks and paired browser workloads below. Verify the build revision for each result. The rewrite queue tracks work beyond networking.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
