@@ -407,12 +407,22 @@ mod response_start_tests {
     }
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BufferedHttpLine {
+    #[default]
+    Append,
+    Unfold,
+    Parse,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct HttpLineSegment {
     consumed: u32,
     length: u32,
     complete: bool,
+    previous: BufferedHttpLine,
 }
 
 #[repr(C)]
@@ -421,7 +431,7 @@ pub struct HttpLineSegments {
     count: u32,
 }
 
-fn line_segments(mut bytes: &[u8]) -> HttpLineSegments {
+fn line_segments(mut bytes: &[u8], mut pending: bool, mut have_status: bool) -> HttpLineSegments {
     let mut batch = HttpLineSegments {
         segments: [HttpLineSegment::default(); 16],
         count: 0,
@@ -435,10 +445,20 @@ fn line_segments(mut bytes: &[u8]) -> HttpLineSegments {
         let content = bytes[..end].strip_suffix(b"\r").unwrap_or(&bytes[..end]);
         let complete = newline.is_some();
         let consumed = end + usize::from(complete);
+        let previous = if !pending || (!complete && content.is_empty()) {
+            BufferedHttpLine::Append
+        } else if have_status && matches!(content.first(), Some(b' ' | b'\t')) {
+            BufferedHttpLine::Unfold
+        } else {
+            have_status = true;
+            BufferedHttpLine::Parse
+        };
+        pending = complete;
         *slot = HttpLineSegment {
             consumed: consumed as u32,
             length: (content.len() + usize::from(complete)) as u32,
             complete,
+            previous,
         };
         batch.count += 1;
         // Leave bytes following the empty line to the next response or body reader.
@@ -451,8 +471,12 @@ fn line_segments(mut bytes: &[u8]) -> HttpLineSegments {
 }
 
 #[no_mangle]
-pub extern "C" fn rust_net_http_line_segments(bytes: &nsACString) -> HttpLineSegments {
-    line_segments(bytes)
+pub extern "C" fn rust_net_http_line_segments(
+    bytes: &nsACString,
+    pending: bool,
+    have_status: bool,
+) -> HttpLineSegments {
+    line_segments(bytes, pending, have_status)
 }
 
 #[cfg(test)]
@@ -460,9 +484,33 @@ mod segment_tests {
     use super::*;
 
     #[test]
+    fn status_lines_and_folded_fields_across_reads() {
+        use BufferedHttpLine::*;
+        let actions = |bytes: &[u8], pending, have_status| {
+            let batch = line_segments(bytes, pending, have_status);
+            batch.segments[..batch.count as usize]
+                .iter()
+                .map(|s| s.previous)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            actions(
+                b"HTTP/1.1 200 OK\r\n X: one\n\ttwo\r\nY: three\n\n",
+                false,
+                false
+            ),
+            [Append, Parse, Unfold, Parse, Parse]
+        );
+        assert_eq!(actions(b" next", true, true), [Unfold]);
+        assert_eq!(actions(b" next", true, false), [Parse]);
+        assert_eq!(actions(b" next", false, true), [Append]);
+        assert_eq!(actions(b"\r", true, true), [Append]);
+    }
+
+    #[test]
     fn wire_lengths_and_normalized_lengths() {
         let lengths = |bytes: &[u8]| {
-            let batch = line_segments(bytes);
+            let batch = line_segments(bytes, false, false);
             batch.segments[..batch.count as usize]
                 .iter()
                 .map(|s| (s.consumed, s.length, s.complete))
@@ -477,7 +525,7 @@ mod segment_tests {
         assert_eq!(lengths(b"\nbody"), [(1, 1, true)]);
         assert!(lengths(b"").is_empty());
         let block = b"x\n".repeat(17);
-        assert_eq!(line_segments(&block).count, 16);
+        assert_eq!(line_segments(&block, false, false).count, 16);
         assert_eq!(lengths(&block[32..]), [(2, 2, true)]);
     }
 }

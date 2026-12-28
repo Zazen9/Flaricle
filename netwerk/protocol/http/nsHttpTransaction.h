@@ -40,6 +40,7 @@ class nsISVCBRecord;
 namespace mozilla::net {
 
 class HTTPSRecordResolver;
+struct HttpLineSegment;
 class nsHttpChunkedDecoder;
 class nsHttpHeaderArray;
 class nsHttpRequestHead;
@@ -289,7 +290,8 @@ class nsHttpTransaction final : public nsAHttpTransaction,
   void Apply0RTTTimingOverride();
   char* LocateHttpStart(char* buf, uint32_t len, bool aAllowPartialMatch);
   [[nodiscard]] nsresult ParseLine(nsACString& line);
-  [[nodiscard]] nsresult ParseLineSegment(char* seg, uint32_t len);
+  [[nodiscard]] nsresult ParseLineSegment(char* bytes,
+                                          const HttpLineSegment& segment);
   [[nodiscard]] nsresult ParseHead(char*, uint32_t count, uint32_t* countRead);
   [[nodiscard]] nsresult HandleContentStart();
   [[nodiscard]] nsresult HandleContent(char*, uint32_t count,

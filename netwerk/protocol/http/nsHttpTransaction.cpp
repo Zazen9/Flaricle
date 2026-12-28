@@ -2345,16 +2345,13 @@ nsresult nsHttpTransaction::ParseLine(nsACString& line) {
   return rv;
 }
 
-nsresult nsHttpTransaction::ParseLineSegment(char* segment, uint32_t len) {
+nsresult nsHttpTransaction::ParseLineSegment(char* bytes,
+                                             const HttpLineSegment& segment) {
   MOZ_ASSERT(!mHaveAllHeaders, "already have all headers");
 
-  if (!mLineBuf.IsEmpty() && mLineBuf.Last() == '\n') {
-    // trim off the new line char, and if this segment is
-    // not a continuation of the previous or if we haven't
-    // parsed the status line yet, then parse the contents
-    // of mLineBuf.
+  if (segment.previous != BufferedHttpLine::Append) {
     mLineBuf.Truncate(mLineBuf.Length() - 1);
-    if (!mHaveStatusLine || (*segment != ' ' && *segment != '\t')) {
+    if (segment.previous == BufferedHttpLine::Parse) {
       nsresult rv = ParseLine(mLineBuf);
       mLineBuf.Truncate();
       if (NS_FAILED(rv)) {
@@ -2363,8 +2360,10 @@ nsresult nsHttpTransaction::ParseLineSegment(char* segment, uint32_t len) {
     }
   }
 
-  // append segment to mLineBuf...
-  mLineBuf.Append(segment, len);
+  if (segment.complete) {
+    bytes[segment.length - 1] = '\n';
+  }
+  mLineBuf.Append(bytes, segment.length);
 
   // a line buf with only a new line char signifies the end of headers.
   if (mLineBuf.First() == '\n') {
@@ -2540,15 +2539,14 @@ nsresult nsHttpTransaction::ParseHead(char* buf, uint32_t count,
   MOZ_ASSERT(mHttpResponseMatched);
   while (*countRead < count) {
     const nsDependentCSubstring remaining(buf, count - *countRead);
-    const auto batch = rust_net_http_line_segments(&remaining);
+    const auto batch = rust_net_http_line_segments(
+        &remaining, !mLineBuf.IsEmpty() && mLineBuf.Last() == '\n',
+        mHaveStatusLine);
     for (uint32_t i = 0; i < batch.count; ++i) {
       const auto& segment = batch.segments[i];
       *countRead += segment.consumed;
-      if (segment.complete) {
-        buf[segment.length - 1] = '\n';
-      }
       if (segment.length) {
-        nsresult rv = ParseLineSegment(buf, segment.length);
+        nsresult rv = ParseLineSegment(buf, segment);
         if (NS_FAILED(rv)) return rv;
       }
       if (mHaveAllHeaders) return NS_OK;
