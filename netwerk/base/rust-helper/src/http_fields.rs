@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+mod server_timing;
+
 use crate::http_decimal::complete_decimal;
 use nsstring::nsACString;
 use std::ffi::{c_char, CStr};
@@ -278,6 +280,10 @@ pub extern "C" fn rust_net_http_parameter(
     start: u32,
     permissive: bool,
 ) -> HttpParameter {
+    parse_parameter(list, start, permissive)
+}
+
+fn parse_parameter(list: &[u8], start: u32, permissive: bool) -> HttpParameter {
     let end = field_end(list, start as usize, b';');
     let mut result = HttpParameter {
         end: end as u32,

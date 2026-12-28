@@ -4,7 +4,7 @@
 
 #include "nsServerTiming.h"
 
-#include "nsHttp.h"
+#include "mozilla/net/rust_helper.h"
 
 NS_IMPL_ISUPPORTS(nsServerTiming, nsIServerTiming)
 
@@ -43,62 +43,21 @@ static double ParseDouble(const nsACString& aString) {
 }
 
 void ServerTimingParser::Parse() {
-  // https://w3c.github.io/server-timing/#the-server-timing-header-field
-  // Server-Timing             = #server-timing-metric
-  // server-timing-metric      = metric-name *( OWS ";" OWS server-timing-param
-  // ) metric-name               = token server-timing-param       =
-  // server-timing-param-name OWS "=" OWS
-  //                             server-timing-param-value
-  // server-timing-param-name  = token
-  // server-timing-param-value = token / quoted-string
-
-  ParsedHeaderValueListList parsedHeader(mValue, false);
-  for (uint32_t index = 0; index < parsedHeader.mValues.Length(); ++index) {
-    if (parsedHeader.mValues[index].mValues.IsEmpty()) {
-      continue;
-    }
-
-    // According to spec, the first ParsedHeaderPair's name is metric-name.
-    RefPtr<nsServerTiming> timingHeader = new nsServerTiming();
-    mServerTimingHeaders.AppendElement(timingHeader);
-    timingHeader->SetName(parsedHeader.mValues[index].mValues[0].mName);
-
-    if (parsedHeader.mValues[index].mValues.Length() == 1) {
-      continue;
-    }
-
-    // Try to find duration and description from the rest ParsedHeaderPairs.
-    bool foundDuration = false;
-    bool foundDescription = false;
-    for (uint32_t pairIndex = 1;
-         pairIndex < parsedHeader.mValues[index].mValues.Length();
-         ++pairIndex) {
-      nsDependentCSubstring& currentName =
-          parsedHeader.mValues[index].mValues[pairIndex].mName;
-      nsDependentCSubstring& currentValue =
-          parsedHeader.mValues[index].mValues[pairIndex].mValue;
-
-      // We should only take the value from the first
-      // occurrence of server-timing-param-name ("dur" and "desc").
-      // This is true whether or not the value makes any sense (or, indeed, if
-      // there even is a value).
-      if (currentName.LowerCaseEqualsASCII("dur") && !foundDuration) {
-        timingHeader->SetDuration(ParseDouble(currentValue));
-        foundDuration = true;
-      } else if (currentName.LowerCaseEqualsASCII("desc") &&
-                 !foundDescription) {
-        if (!currentValue.IsEmpty()) {
-          timingHeader->SetDescription(currentValue);
-        } else {
-          timingHeader->SetDescription(""_ns);
-        }
-        foundDescription = true;
+  nsAutoCString duration, description;
+  uint32_t start = 0;
+  while (start < mValue.Length()) {
+    const auto metric =
+        rust_net_server_timing_metric(&mValue, start, &duration, &description);
+    if (metric.name_length) {
+      RefPtr<nsServerTiming> timing = new nsServerTiming();
+      timing->SetName(Substring(mValue, metric.name_start, metric.name_length));
+      if (!duration.IsEmpty()) {
+        timing->SetDuration(ParseDouble(duration));
       }
-
-      if (foundDuration && foundDescription) {
-        break;
-      }
+      timing->SetDescription(description);
+      mServerTimingHeaders.AppendElement(timing);
     }
+    start = metric.end + 1;
   }
 }
 

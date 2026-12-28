@@ -36,6 +36,13 @@ void testServerTimingHeader(
   }
 }
 
+TEST(TestServerTimingHeader, IndependentMetrics)
+{
+  testServerTimingHeader(
+      R"(a;DUR=1.5;desc="left\",right",,b;dur;dur=9,c;desc=last)",
+      {{"a", "1.5", "left\",right"}, {"b", "0", ""}, {"c", "0", "last"}});
+}
+
 TEST(TestServerTimingHeader, HeaderParsing)
 {
   // Test cases below are copied from
