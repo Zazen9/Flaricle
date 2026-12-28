@@ -2,11 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { actionCreators as ac, actionTypes as at } from "common/Actions.mjs";
-import {
-  MIN_RICH_FAVICON_SIZE,
-  TOP_SITES_SOURCE,
-} from "./TopSitesConstants.mjs";
+import { actionTypes as at } from "common/Actions.mjs";
+import { MIN_RICH_FAVICON_SIZE } from "./TopSitesConstants.mjs";
 import { ComponentPerfTimer } from "content-src/components/ComponentPerfTimer/ComponentPerfTimer";
 import { connect } from "react-redux";
 import { ModalOverlayWrapper } from "content-src/components/ModalOverlay/ModalOverlay";
@@ -33,27 +30,6 @@ function topSiteIconType(link) {
   return "no_image";
 }
 
-/**
- * Iterates through TopSites and counts types of images.
- *
- * @param acc Accumulator for reducer.
- * @param topsite Entry in TopSites.
- */
-function countTopSitesIconsTypes(topSites) {
-  const countTopSitesTypes = (acc, link) => {
-    acc[topSiteIconType(link)]++;
-    return acc;
-  };
-
-  return topSites.reduce(countTopSitesTypes, {
-    custom_screenshot: 0,
-    screenshot: 0,
-    tippytop: 0,
-    rich_icon: 0,
-    no_image: 0,
-  });
-}
-
 function getTopSiteGridCols(fallback) {
   const grid = globalThis.document?.querySelector(".top-sites-list");
   if (!grid) {
@@ -72,31 +48,6 @@ export class _TopSites extends React.PureComponent {
   }
 
   /**
-   * Dispatch session statistics about the quality of TopSites icons and pinned count.
-   */
-  _dispatchTopSitesStats() {
-    const topSites = this._getVisibleTopSites().filter(
-      topSite => topSite !== null && topSite !== undefined
-    );
-    const topSitesIconsStats = countTopSitesIconsTypes(topSites);
-    const topSitesPinned = topSites.filter(site => !!site.isPinned).length;
-    const searchShortcuts = topSites.filter(
-      site => !!site.searchTopSite
-    ).length;
-    // Dispatch telemetry event with the count of TopSites images types.
-    this.props.dispatch(
-      ac.AlsoToMain({
-        type: at.SAVE_SESSION_PERF_DATA,
-        data: {
-          topsites_icon_stats: topSitesIconsStats,
-          topsites_pinned: topSitesPinned,
-          topsites_search_shortcuts: searchShortcuts,
-        },
-      })
-    );
-  }
-
-  /**
    * Return the TopSites that are visible based on prefs and window width.
    */
   _getVisibleTopSites() {
@@ -108,31 +59,11 @@ export class _TopSites extends React.PureComponent {
     );
   }
 
-  componentDidUpdate() {
-    this._dispatchTopSitesStats();
-  }
-
-  componentDidMount() {
-    this._dispatchTopSitesStats();
-  }
-
   onEditFormClose() {
-    this.props.dispatch(
-      ac.UserEvent({
-        source: TOP_SITES_SOURCE,
-        event: "TOP_SITES_EDIT_CLOSE",
-      })
-    );
     this.props.dispatch({ type: at.TOP_SITES_CANCEL_EDIT });
   }
 
   onSearchShortcutsFormClose() {
-    this.props.dispatch(
-      ac.UserEvent({
-        source: TOP_SITES_SOURCE,
-        event: "SEARCH_EDIT_CLOSE",
-      })
-    );
     this.props.dispatch({ type: at.TOP_SITES_CLOSE_SEARCH_SHORTCUTS_MODAL });
   }
 
