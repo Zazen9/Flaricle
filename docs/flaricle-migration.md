@@ -96,6 +96,8 @@ The HTTP channel’s expiration-based revalidation decision uses the parsed requ
 
 Network, synthesized and cached response heads use the Rust status-line parser. It reads the supplied byte range, including reason phrases with embedded NULs, and reports the reason offset to Gecko. The native `StatusLineCompatibility` and `InvalidStatusRetainsCodeAndReason` cases cover legacy versions, malformed codes, and updates to an existing response head.
 
+Live HTTP transactions use Rust to locate the status line across input fragments. The scanner reuses the transaction’s partial-line buffer and returns an offset into the current fragment. Tests cover split and mismatched prefixes, bounded initial probes, and the leading-whitespace rules for HTTP/2, HTTP/3 and ShoutCast ICY responses on HTTP/1 connections.
+
 Response Content-Length parsing compares borrowed header fields in Rust and updates the response head only after a valid length is available. Its unit tests cover repeated values, conflicting spellings, trailing separators and signed integer limits.
 
 Separate Content-Length header lines use a borrowed Rust comparison that preserves spelling and the cross-line trailing-comma rule. Partial responses use the same decimal conversion for the total after the last slash in Content-Range. The native `RepeatedLengthAndRangeTotal` test exercises both through the response head.

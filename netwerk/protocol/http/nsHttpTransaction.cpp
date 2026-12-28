@@ -24,7 +24,6 @@
 #include "mozilla/glean/NetwerkMetrics.h"
 #include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
 #include "mozilla/net/SSLTokensCache.h"
-#include "nsCRT.h"
 #include "nsCharSeparatedTokenizer.h"
 #include "nsComponentManagerUtils.h"  // do_CreateInstance
 #include "nsHttpBasicAuth.h"
@@ -2319,92 +2318,10 @@ char* nsHttpTransaction::LocateHttpStart(char* buf, uint32_t len,
                                          bool aAllowPartialMatch) {
   MOZ_ASSERT(!aAllowPartialMatch || mLineBuf.IsEmpty());
 
-  static const char HTTPHeader[] = "HTTP/1.";
-  static const uint32_t HTTPHeaderLen = sizeof(HTTPHeader) - 1;
-  static const char HTTP2Header[] = "HTTP/2";
-  static const uint32_t HTTP2HeaderLen = sizeof(HTTP2Header) - 1;
-  static const char HTTP3Header[] = "HTTP/3";
-  static const uint32_t HTTP3HeaderLen = sizeof(HTTP3Header) - 1;
-  // ShoutCast ICY is treated as HTTP/1.0
-  static const char ICYHeader[] = "ICY ";
-  static const uint32_t ICYHeaderLen = sizeof(ICYHeader) - 1;
-
-  if (aAllowPartialMatch && (len < HTTPHeaderLen)) {
-    return (nsCRT::strncasecmp(buf, HTTPHeader, len) == 0) ? buf : nullptr;
-  }
-
-  // mLineBuf can contain partial match from previous search
-  if (!mLineBuf.IsEmpty()) {
-    MOZ_ASSERT(mLineBuf.Length() < HTTPHeaderLen);
-    int32_t checkChars =
-        std::min<uint32_t>(len, HTTPHeaderLen - mLineBuf.Length());
-    if (nsCRT::strncasecmp(buf, HTTPHeader + mLineBuf.Length(), checkChars) ==
-        0) {
-      mLineBuf.Append(buf, checkChars);
-      if (mLineBuf.Length() == HTTPHeaderLen) {
-        // We've found whole HTTPHeader sequence. Return pointer at the
-        // end of matched sequence since it is stored in mLineBuf.
-        return (buf + checkChars);
-      }
-      // Response matches pattern but is still incomplete.
-      return nullptr;
-    }
-    // Previous partial match together with new data doesn't match the
-    // pattern. Start the search again.
-    mLineBuf.Truncate();
-  }
-
-  bool firstByte = true;
-  while (len > 0) {
-    if (nsCRT::strncasecmp(buf, HTTPHeader,
-                           std::min<uint32_t>(len, HTTPHeaderLen)) == 0) {
-      if (len < HTTPHeaderLen) {
-        // partial HTTPHeader sequence found
-        // save partial match to mLineBuf
-        mLineBuf.Assign(buf, len);
-        return nullptr;
-      }
-
-      // whole HTTPHeader sequence found
-      return buf;
-    }
-
-    // At least "SmarterTools/2.0.3974.16813" generates nonsensical
-    // HTTP/2.0 responses to our HTTP/1 requests. Treat the minimal case of
-    // it as HTTP/1.1 to be compatible with old versions of ourselves and
-    // other browsers
-
-    if (firstByte && !mInvalidResponseBytesRead && len >= HTTP2HeaderLen &&
-        (nsCRT::strncasecmp(buf, HTTP2Header, HTTP2HeaderLen) == 0)) {
-      LOG(("nsHttpTransaction:: Identified HTTP/2.0 treating as 1.x\n"));
-      return buf;
-    }
-
-    // HTTP/3.0 responses to our HTTP/1 requests. Treat the minimal case of
-    // it as HTTP/1.1 to be compatible with old versions of ourselves and
-    // other browsers
-
-    if (firstByte && !mInvalidResponseBytesRead && len >= HTTP3HeaderLen &&
-        (nsCRT::strncasecmp(buf, HTTP3Header, HTTP3HeaderLen) == 0)) {
-      LOG(("nsHttpTransaction:: Identified HTTP/3.0 treating as 1.x\n"));
-      return buf;
-    }
-
-    // Treat ICY (AOL/Nullsoft ShoutCast) non-standard header in same fashion
-    // as HTTP/2.0 is treated above. This will allow "ICY " to be interpretted
-    // as HTTP/1.0 in nsHttpResponseHead::ParseVersion
-
-    if (firstByte && !mInvalidResponseBytesRead && len >= ICYHeaderLen &&
-        (nsCRT::strncasecmp(buf, ICYHeader, ICYHeaderLen) == 0)) {
-      LOG(("nsHttpTransaction:: Identified ICY treating as HTTP/1.0\n"));
-      return buf;
-    }
-
-    if (!nsCRT::IsAsciiSpace(*buf)) firstByte = false;
-    buf++;
-    len--;
-  }
-  return nullptr;
+  const nsDependentCSubstring bytes(buf, len);
+  const int64_t offset = rust_net_locate_response_start(
+      &bytes, &mLineBuf, aAllowPartialMatch, !mInvalidResponseBytesRead);
+  return offset < 0 ? nullptr : buf + offset;
 }
 
 nsresult nsHttpTransaction::ParseLine(nsACString& line) {

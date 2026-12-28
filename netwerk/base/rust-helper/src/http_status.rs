@@ -296,3 +296,113 @@ fn parse_line(bytes: &[u8]) -> ParsedStatusLine {
 pub extern "C" fn rust_net_parse_status_line(line: &nsACString) -> ParsedStatusLine {
     parse_line(line)
 }
+
+fn locate_response_start(
+    bytes: &[u8],
+    partial: &mut nsACString,
+    allow_partial: bool,
+    allow_legacy: bool,
+) -> Option<usize> {
+    const HTTP: &[u8] = b"HTTP/1.";
+    if allow_partial && bytes.len() < HTTP.len() {
+        return bytes
+            .eq_ignore_ascii_case(&HTTP[..bytes.len()])
+            .then_some(0);
+    }
+    if !partial.is_empty() {
+        let suffix = &HTTP[partial.len()..];
+        let count = bytes.len().min(suffix.len());
+        if bytes[..count].eq_ignore_ascii_case(&suffix[..count]) {
+            partial.append(&bytes[..count]);
+            // The completed prefix already resides in the transaction line buffer.
+            return (count == suffix.len()).then_some(count);
+        }
+        partial.truncate();
+    }
+    let mut legacy = allow_legacy;
+    for (offset, &byte) in bytes.iter().enumerate() {
+        let rest = &bytes[offset..];
+        if byte.eq_ignore_ascii_case(&b'H') {
+            let count = HTTP.len().min(rest.len());
+            if rest[..count].eq_ignore_ascii_case(&HTTP[..count]) {
+                if count == HTTP.len() {
+                    return Some(offset);
+                }
+                partial.assign(rest);
+                return None;
+            }
+        }
+        // HTTP/2, HTTP/3 and ShoutCast ICY status lines occur on HTTP/1 connections.
+        if legacy {
+            for prefix in [b"HTTP/2".as_slice(), b"HTTP/3", b"ICY "] {
+                if rest
+                    .get(..prefix.len())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+                {
+                    return Some(offset);
+                }
+            }
+            legacy = matches!(byte, b' ' | b'\r' | b'\n' | b'\t');
+        }
+    }
+    None
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_locate_response_start(
+    bytes: &nsACString,
+    partial: &mut nsACString,
+    allow_partial: bool,
+    allow_legacy: bool,
+) -> i64 {
+    locate_response_start(bytes, partial, allow_partial, allow_legacy)
+        .map_or(-1, |offset| offset as i64)
+}
+
+#[cfg(test)]
+mod response_start_tests {
+    use super::*;
+    use nsstring::nsCString;
+
+    #[test]
+    fn resumes_prefix_or_rescans_after_mismatch() {
+        let mut partial = nsCString::new();
+        for (bytes, offset, saved) in [
+            (b"junkHt".as_slice(), None, b"Ht".as_slice()),
+            (b"T", None, b"HtT"),
+            (b"p/1.1", Some(4), b"HtTp/1."),
+        ] {
+            assert_eq!(
+                locate_response_start(bytes, &mut partial, false, false),
+                offset
+            );
+            assert_eq!(&partial[..], saved);
+        }
+        partial.assign(&b"Ht"[..]);
+        assert_eq!(
+            locate_response_start(b"Xhttp/1.", &mut partial, false, false),
+            Some(1)
+        );
+        assert!(partial.is_empty());
+    }
+
+    #[test]
+    fn legacy_prefixes_only_follow_allowed_whitespace() {
+        for (bytes, probe, legacy, expected) in [
+            (b"\t ICY ok".as_slice(), false, true, Some(2)),
+            (b"\x0cICY ok", false, true, None),
+            (b"hTtP/3", false, true, Some(0)),
+            (b" HTTP/2", false, false, None),
+            (b"junkHTTP/2", false, true, None),
+            (b"ICY ", true, true, None),
+            (b"hTt", true, true, Some(0)),
+        ] {
+            let mut partial = nsCString::new();
+            assert_eq!(
+                locate_response_start(bytes, &mut partial, probe, legacy),
+                expected
+            );
+            assert!(partial.is_empty());
+        }
+    }
+}
