@@ -2433,12 +2433,12 @@ bool nsHttpTransaction::HandleWebTransportResponse(uint16_t aStatus) {
   return true;
 }
 
-static bool IsChunkedFinalCoding(const nsHttpResponseHead* aHead) {
-  nsAutoCString te;
+static HttpChunkedCoding ChunkedCoding(const nsHttpResponseHead* aHead) {
+  nsCString te;
   if (NS_FAILED(aHead->GetHeader(nsHttp::Transfer_Encoding, te))) {
-    return false;
+    return HttpChunkedCoding::Absent;
   }
-  return rust_net_final_coding_is_chunked(&te);
+  return rust_net_chunked_coding(&te);
 }
 
 nsresult nsHttpTransaction::HandleContentStart() {
@@ -2620,8 +2620,10 @@ nsresult nsHttpTransaction::HandleContentStart() {
       // we're done with the socket.  please note that _all_ other
       // decoding is done when the channel receives the content data
       // so as not to block the socket transport thread too much.
-      if (mResponseHead->Version() >= HttpVersion::v1_0 &&
-          mResponseHead->HasHeaderValue(nsHttp::Transfer_Encoding, "chunked")) {
+      const auto coding = mResponseHead->Version() >= HttpVersion::v1_0
+                              ? ChunkedCoding(mResponseHead)
+                              : HttpChunkedCoding::Absent;
+      if (coding != HttpChunkedCoding::Absent) {
         // we only support the "chunked" transfer encoding right now.
         // HTTP/2 and HTTP/3 drop or reject Transfer-Encoding response headers.
         MOZ_DIAGNOSTIC_ASSERT(mConnection->Version() < HttpVersion::v2_0);
@@ -2636,7 +2638,7 @@ nsresult nsHttpTransaction::HandleContentStart() {
         LOG(("nsHttpTransaction %p chunked decoder created\n", this));
         // If chunked isn't the final coding the response is delimited by the
         // connection close (RFC 9112 section 6.3), not by the last chunk.
-        if (!IsChunkedFinalCoding(mResponseHead) && mConnection) {
+        if (coding == HttpChunkedCoding::NonFinal && mConnection) {
           LOG(("nsHttpTransaction %p chunked is not the final coding\n", this));
           mConnection->DontReuse();
         }

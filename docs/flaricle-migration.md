@@ -100,6 +100,8 @@ Live HTTP transactions use Rust to locate the status line across input fragments
 
 At the end of each header block Rust classifies the status. A 101 upgrade completes the headers while retaining informational-response timing. A 103 can notify the Early Hints observer before Gecko waits for the next response. Other 1xx codes also resume status detection. Rust unit coverage checks the class boundaries, and `SwitchingProtocolsCompletesHeadersAfterDetach` exercises the native transaction path.
 
+Chunked decoding and connection reuse share one transfer-encoding header lookup. Rust distinguishes absent, nonfinal and final chunked tokens.
+
 Rust applies the configured framing policy when an explicitly framed response closes early. Gecko prevents connection reuse regardless of whether the policy surfaces a partial-transfer error. Unit cases cover the four preference modes, chunk boundaries, plain and decoded bodies, response status and protocol version.
 
 Rust splits unchunked HTTP body reads at the content-length boundary and returns surplus bytes to Gecko. It preserves close-delimited bodies and the legacy HTTP/1.0 allowance for an understated length. Unit cases cover short and excess reads, empty bodies and signed byte-count limits.

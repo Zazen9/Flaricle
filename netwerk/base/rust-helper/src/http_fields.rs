@@ -270,26 +270,49 @@ fn final_coding_is_chunked(field: &[u8]) -> bool {
         .is_some_and(|coding| coding.eq_ignore_ascii_case(b"chunked"))
 }
 
+#[repr(u8)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum HttpChunkedCoding {
+    Absent,
+    NonFinal,
+    Final,
+}
+
+fn classify_chunked(field: &[u8]) -> HttpChunkedCoding {
+    // Token lookup historically stops at NUL, while final-coding lookup
+    // uses the entire stored field, including embedded NUL bytes.
+    let visible = field.split(|&b| b == 0).next().unwrap_or_default();
+    if find_token(visible, b"chunked", b" \t,").is_none() {
+        HttpChunkedCoding::Absent
+    } else if final_coding_is_chunked(field) {
+        HttpChunkedCoding::Final
+    } else {
+        HttpChunkedCoding::NonFinal
+    }
+}
+
 #[no_mangle]
-pub extern "C" fn rust_net_final_coding_is_chunked(field: &nsACString) -> bool {
-    final_coding_is_chunked(field)
+pub extern "C" fn rust_net_chunked_coding(field: &nsACString) -> HttpChunkedCoding {
+    classify_chunked(field)
 }
 
 #[cfg(test)]
 mod transfer_coding_tests {
-    use super::final_coding_is_chunked;
+    use super::{classify_chunked, HttpChunkedCoding::*};
 
     #[test]
-    fn last_nonempty_coding_controls_framing() {
+    fn distinguishes_absent_nonfinal_and_final_codings() {
         for (field, expected) in [
-            (b"gzip, ChUnKeD \t, ,".as_slice(), true),
-            (b"chunked, gzip", false),
-            (b"chunked ;ext", false),
-            (b"chunked\0", false),
-            (b" , ,", false),
-            (b"", false),
+            (b"gzip, ChUnKeD \t, ,".as_slice(), Final),
+            (b"chunked, gzip", NonFinal),
+            (b"chunked ;ext", NonFinal),
+            (b"chunked;ext", Absent),
+            (b"chunked\0", NonFinal),
+            (b"gzip\0,chunked", Absent),
+            (b" , ,", Absent),
+            (b"", Absent),
         ] {
-            assert_eq!(final_coding_is_chunked(field), expected);
+            assert_eq!(classify_chunked(field), expected);
         }
     }
 }
