@@ -2466,10 +2466,6 @@ nsresult nsHttpTransaction::ParseLineSegment(char* segment, uint32_t len) {
 
 nsresult nsHttpTransaction::ParseHead(char* buf, uint32_t count,
                                       uint32_t* countRead) {
-  nsresult rv;
-  uint32_t len;
-  char* eol;
-
   LOG(("nsHttpTransaction::ParseHead [count=%u]\n", count));
 
   *countRead = 0;
@@ -2542,40 +2538,26 @@ nsresult nsHttpTransaction::ParseHead(char* buf, uint32_t count,
   // otherwise we can assume that we don't have a HTTP/0.9 response.
 
   MOZ_ASSERT(mHttpResponseMatched);
-  while ((eol = static_cast<char*>(memchr(buf, '\n', count - *countRead))) !=
-         nullptr) {
-    // found line in range [buf:eol]
-    len = eol - buf + 1;
-
-    *countRead += len;
-
-    // actually, the line is in the range [buf:eol-1]
-    if ((eol > buf) && (*(eol - 1) == '\r')) len--;
-
-    buf[len - 1] = '\n';
-    rv = ParseLineSegment(buf, len);
-    if (NS_FAILED(rv)) return rv;
-
-    if (mHaveAllHeaders) return NS_OK;
-
-    // skip over line
-    buf = eol + 1;
-
-    if (!mHttpResponseMatched) {
-      // a 100 class response has caused us to throw away that set of
-      // response headers and look for the next response
-      return NS_ERROR_NET_INTERRUPT;
+  while (*countRead < count) {
+    const nsDependentCSubstring remaining(buf, count - *countRead);
+    const auto batch = rust_net_http_line_segments(&remaining);
+    for (uint32_t i = 0; i < batch.count; ++i) {
+      const auto& segment = batch.segments[i];
+      *countRead += segment.consumed;
+      if (segment.complete) {
+        buf[segment.length - 1] = '\n';
+      }
+      if (segment.length) {
+        nsresult rv = ParseLineSegment(buf, segment.length);
+        if (NS_FAILED(rv)) return rv;
+      }
+      if (mHaveAllHeaders) return NS_OK;
+      if (!mHttpResponseMatched) {
+        // An interim response finished. Resume status detection at countRead.
+        return NS_ERROR_NET_INTERRUPT;
+      }
+      buf += segment.consumed;
     }
-  }
-
-  // do something about a partial header line
-  if (!mHaveAllHeaders && (len = count - *countRead)) {
-    *countRead = count;
-    // ignore a trailing carriage return, and don't bother calling
-    // ParseLineSegment if buf only contains a carriage return.
-    if ((buf[len - 1] == '\r') && (--len == 0)) return NS_OK;
-    rv = ParseLineSegment(buf, len);
-    if (NS_FAILED(rv)) return rv;
   }
   return NS_OK;
 }

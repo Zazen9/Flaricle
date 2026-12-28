@@ -406,3 +406,78 @@ mod response_start_tests {
         }
     }
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct HttpLineSegment {
+    consumed: u32,
+    length: u32,
+    complete: bool,
+}
+
+#[repr(C)]
+pub struct HttpLineSegments {
+    segments: [HttpLineSegment; 16],
+    count: u32,
+}
+
+fn line_segments(mut bytes: &[u8]) -> HttpLineSegments {
+    let mut batch = HttpLineSegments {
+        segments: [HttpLineSegment::default(); 16],
+        count: 0,
+    };
+    for slot in &mut batch.segments {
+        if bytes.is_empty() {
+            break;
+        }
+        let newline = memchr::memchr(b'\n', bytes);
+        let end = newline.unwrap_or(bytes.len());
+        let content = bytes[..end].strip_suffix(b"\r").unwrap_or(&bytes[..end]);
+        let complete = newline.is_some();
+        let consumed = end + usize::from(complete);
+        *slot = HttpLineSegment {
+            consumed: consumed as u32,
+            length: (content.len() + usize::from(complete)) as u32,
+            complete,
+        };
+        batch.count += 1;
+        // Leave bytes following the empty line to the next response or body reader.
+        if content.is_empty() && complete {
+            break;
+        }
+        bytes = &bytes[consumed..];
+    }
+    batch
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_http_line_segments(bytes: &nsACString) -> HttpLineSegments {
+    line_segments(bytes)
+}
+
+#[cfg(test)]
+mod segment_tests {
+    use super::*;
+
+    #[test]
+    fn wire_lengths_and_normalized_lengths() {
+        let lengths = |bytes: &[u8]| {
+            let batch = line_segments(bytes);
+            batch.segments[..batch.count as usize]
+                .iter()
+                .map(|s| (s.consumed, s.length, s.complete))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            lengths(b"abc\r\nx\n\r\nbody"),
+            [(5, 4, true), (2, 2, true), (2, 1, true)]
+        );
+        assert_eq!(lengths(b"abc\r"), [(4, 3, false)]);
+        assert_eq!(lengths(b"\r"), [(1, 0, false)]);
+        assert_eq!(lengths(b"\nbody"), [(1, 1, true)]);
+        assert!(lengths(b"").is_empty());
+        let block = b"x\n".repeat(17);
+        assert_eq!(line_segments(&block).count, 16);
+        assert_eq!(lengths(&block[32..]), [(2, 2, true)]);
+    }
+}

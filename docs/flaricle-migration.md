@@ -98,6 +98,8 @@ Network, synthesized and cached response heads use the Rust status-line parser. 
 
 Live HTTP transactions use Rust to locate the status line across input fragments. The scanner reuses the transaction’s partial-line buffer and returns an offset into the current fragment. Tests cover split and mismatched prefixes, bounded initial probes, and the leading-whitespace rules for HTTP/2, HTTP/3 and ShoutCast ICY responses on HTTP/1 connections.
 
+Rust also frames incoming HTTP/1 header segments in batches of up to 16 using the vendored memchr crate. It reports both consumed wire bytes and normalized lengths for Gecko’s line buffer. The scanner stops at a blank line so body bytes and subsequent responses remain available to their readers. The Rust test `wire_lengths_and_normalized_lengths` covers mixed delimiters, a trailing CR, the body boundary and batch rollover.
+
 Response Content-Length parsing compares borrowed header fields in Rust and updates the response head only after a valid length is available. Its unit tests cover repeated values, conflicting spellings, trailing separators and signed integer limits.
 
 Separate Content-Length header lines use a borrowed Rust comparison that preserves spelling and the cross-line trailing-comma rule. Partial responses use the same decimal conversion for the total after the last slash in Content-Range. The native `RepeatedLengthAndRangeTotal` test exercises both through the response head.

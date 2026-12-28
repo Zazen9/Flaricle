@@ -5708,6 +5708,7 @@ dependencies = [
  "form_urlencoded",
  "httpdate",
  "itoa",
+ "memchr",
  "nserror",
  "nsstring",
  "thin-vec",
