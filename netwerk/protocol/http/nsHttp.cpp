@@ -521,22 +521,10 @@ void LogCallingScriptLocation(void* instance,
 
 static constexpr auto kSanitizedHeaderValue = "******"_ns;
 
-static bool ShouldSanitizeHeaderValue(const nsACString& aName,
-                                      const nsACString& aValue) {
-  return StaticPrefs::network_http_sanitize_headers_in_logs() &&
-         !aValue.IsEmpty() &&
-         (aName.LowerCaseEqualsLiteral("cookie") ||
-          aName.LowerCaseEqualsLiteral("set-cookie") ||
-          aName.LowerCaseEqualsLiteral("set-cookie2") ||
-          aName.LowerCaseEqualsLiteral("authorization") ||
-          aName.LowerCaseEqualsLiteral("proxy-authorization") ||
-          aName.LowerCaseEqualsLiteral("www-authenticate") ||
-          aName.LowerCaseEqualsLiteral("proxy-authenticate"));
-}
-
 const nsACString& SanitizeHeaderValueForLog(const nsACString& aName,
                                             const nsACString& aValue) {
-  if (ShouldSanitizeHeaderValue(aName, aValue)) {
+  if (StaticPrefs::network_http_sanitize_headers_in_logs() &&
+      !aValue.IsEmpty() && rust_net_header_private_in_logs(&aName)) {
     return kSanitizedHeaderValue;
   }
   return aValue;
@@ -544,24 +532,14 @@ const nsACString& SanitizeHeaderValueForLog(const nsACString& aName,
 
 const nsACString& SanitizeHeaderLineForLog(const nsACString& aLine,
                                            nsACString& aBuffer) {
-  int32_t colon = aLine.FindChar(':');
-  if (colon == kNotFound) {
+  if (!StaticPrefs::network_http_sanitize_headers_in_logs()) {
     return aLine;
   }
-  auto isSpace = [](char c) { return c == ' ' || c == '\t'; };
-  size_t nameEnd = colon;
-  while (nameEnd > 0 && isSpace(aLine[nameEnd - 1])) {
-    --nameEnd;
-  }
-  size_t valueStart = colon + 1;
-  while (valueStart < aLine.Length() && isSpace(aLine[valueStart])) {
-    ++valueStart;
-  }
-  const nsDependentCSubstring name(aLine, 0, nameEnd);
-  if (!ShouldSanitizeHeaderValue(name, Substring(aLine, valueStart))) {
+  const auto nameLength = rust_net_redacted_header_name_length(&aLine);
+  if (!nameLength) {
     return aLine;
   }
-  aBuffer.Assign(name);
+  aBuffer.Assign(aLine.BeginReading(), nameLength);
   aBuffer.AppendLiteral(": ");
   aBuffer.Append(kSanitizedHeaderValue);
   return aBuffer;

@@ -120,6 +120,8 @@ Alt-Svc now passes one alternative at a time from Rust to the Gecko mapping code
 
 WebTransport stream error conversion now uses Rust for the full 32-bit HTTP/3 application code range and the separate 8-bit Gecko error range. Callers retain the existing C++ entry points. Rust unit tests cover reserved wire codes, both range limits, and all 256 Gecko error values. The native `TestHttp3WebTransportSession.ErrorCodeMapping` test exercises the HTTP/3 adapter.
 
+HTTP diagnostic logging now shares Rust classification for cookie and authentication headers across structured fields, raw response lines, and trailers. The line parser returns only the original name length for a redaction. Gecko owns the logging preference and formats the masked value. Rust tests cover all seven private names, lookalikes, whitespace, empty values, and embedded delimiters.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

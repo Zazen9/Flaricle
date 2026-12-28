@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 mod alt_svc;
+mod log_redaction;
 mod server_timing;
 
 use crate::http_decimal::complete_decimal;
