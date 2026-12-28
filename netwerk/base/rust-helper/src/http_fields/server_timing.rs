@@ -63,17 +63,7 @@ pub extern "C" fn rust_net_server_timing_metric(
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct ServerTimingTrailer {
-    name_start: u32,
-    name_length: u32,
-    value_start: u32,
-    value_length: u32,
-    next: u32,
-}
-
-fn next_timing_trailer(block: &[u8], mut start: usize) -> ServerTimingTrailer {
+fn next_timing_trailer(block: &[u8], mut start: usize) -> super::HttpFieldSpan {
     while let Some(rest) = block.get(start..).filter(|rest| !rest.is_empty()) {
         let end = rest.iter().position(|&byte| byte == b'\n');
         let line = &rest[..end.unwrap_or(rest.len())];
@@ -81,24 +71,18 @@ fn next_timing_trailer(block: &[u8], mut start: usize) -> ServerTimingTrailer {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         let field = super::header_line(line);
         if line[..field.name_length as usize].eq_ignore_ascii_case(b"Server-Timing") {
-            return ServerTimingTrailer {
-                name_start: start as u32,
-                name_length: field.name_length,
-                value_start: start as u32 + field.value_start,
-                value_length: field.value_length,
-                next: next as u32,
-            };
+            return field.span(start, next);
         }
         start = next;
     }
-    ServerTimingTrailer::default()
+    super::HttpFieldSpan::default()
 }
 
 #[no_mangle]
 pub extern "C" fn rust_net_next_timing_trailer(
     block: &nsACString,
     start: u32,
-) -> ServerTimingTrailer {
+) -> super::HttpFieldSpan {
     next_timing_trailer(block, start as usize)
 }
 

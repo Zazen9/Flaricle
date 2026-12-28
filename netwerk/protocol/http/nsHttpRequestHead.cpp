@@ -274,25 +274,24 @@ bool nsHttpRequestHead::EqualsMethod(ParsedMethodType aType) const {
 
 void nsHttpRequestHead::ParseHeaderSet(const char* buffer) {
   RecursiveMutexAutoLock mon(mRecursiveMutex);
-  nsHttpAtom hdr;
-  nsAutoCString headerNameOriginal;
-  nsAutoCString val;
-  while (buffer) {
-    const char* eof = strchr(buffer, '\r');
-    if (!eof) {
+  if (!buffer) {
+    return;
+  }
+  const nsDependentCString block(buffer);
+  uint32_t offset = 0;
+  while (offset < block.Length()) {
+    const auto field = rust_net_next_request_field(&block, offset);
+    if (!field.name_length) {
       break;
     }
-    if (NS_SUCCEEDED(nsHttpHeaderArray::ParseHeaderLine(
-            nsDependentCSubstring(buffer, eof - buffer), &hdr,
-            &headerNameOriginal, &val))) {
-      DebugOnly<nsresult> rv =
-          mHeaders.SetHeaderFromNet(hdr, headerNameOriginal, val, false);
+    const auto name = Substring(block, field.name_start, field.name_length);
+    if (const auto hdr = nsHttp::ResolveAtom(name)) {
+      DebugOnly<nsresult> rv = mHeaders.SetHeaderFromNet(
+          hdr, name, Substring(block, field.value_start, field.value_length),
+          false);
       MOZ_ASSERT(NS_SUCCEEDED(rv));
     }
-    buffer = eof + 1;
-    if (*buffer == '\n') {
-      buffer++;
-    }
+    offset = field.next;
   }
 }
 

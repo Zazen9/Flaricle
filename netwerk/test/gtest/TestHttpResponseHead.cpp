@@ -235,6 +235,19 @@ TEST(TestHttpResponseHead, MandatoryCacheValidation)
   EXPECT_TRUE(head.MustValidate());
 }
 
+TEST(HttpFields, RequestHeaderBlockBoundaries)
+{
+  nsHttpRequestHead head;
+  head.ParseHeaderSet(nullptr);
+  char block[] = "aCcEpT: one \t\rBad Name: skip\r\nAccept: two\rHost: unfinished";
+  head.ParseHeaderSet(block);
+  block[8] = 'X';
+  nsCString value;
+  EXPECT_EQ(head.HeaderCount(), 1u);
+  ASSERT_EQ(head.GetHeader(nsHttp::Accept, value), NS_OK);
+  EXPECT_EQ(value, "one, two"_ns);
+}
+
 TEST(TestHttpResponseHead, LiveResponseFieldOwnership)
 {
   nsHttpResponseHead head;

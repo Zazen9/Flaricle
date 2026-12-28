@@ -31,6 +31,28 @@ pub struct HttpHeaderLine {
     value_length: u32,
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct HttpFieldSpan {
+    name_start: u32,
+    name_length: u32,
+    value_start: u32,
+    value_length: u32,
+    next: u32,
+}
+
+impl HttpHeaderLine {
+    fn span(self, start: usize, next: usize) -> HttpFieldSpan {
+        HttpFieldSpan {
+            name_start: start as u32,
+            name_length: self.name_length,
+            value_start: start as u32 + self.value_start,
+            value_length: self.value_length,
+            next: next as u32,
+        }
+    }
+}
+
 // A zero name length denotes a malformed line. Offsets index the original nsACString.
 pub(crate) fn header_line(line: &[u8]) -> HttpHeaderLine {
     let name_end = line
@@ -73,6 +95,23 @@ pub extern "C" fn rust_net_parse_response_field(
         return nserror::NS_ERROR_DOM_INVALID_HEADER_VALUE;
     }
     nserror::NS_OK
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_next_request_field(block: &nsACString, start: u32) -> HttpFieldSpan {
+    let mut start = start as usize;
+    while let Some(rest) = block.get(start..) {
+        let Some(end) = rest.iter().position(|&b| b == b'\r') else {
+            break;
+        };
+        let next = start + end + 1 + usize::from(rest.get(end + 1) == Some(&b'\n'));
+        let field = header_line(&rest[..end]);
+        if field.name_length != 0 {
+            return field.span(start, next);
+        }
+        start = next;
+    }
+    HttpFieldSpan::default()
 }
 
 #[cfg(test)]
