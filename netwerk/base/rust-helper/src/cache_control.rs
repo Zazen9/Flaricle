@@ -15,6 +15,7 @@ pub struct CacheSeconds {
 #[derive(Default)]
 #[repr(C)]
 pub struct CacheDirectives {
+    has_field_value: bool,
     max_age: CacheSeconds,
     max_stale: CacheSeconds,
     min_fresh: CacheSeconds,
@@ -73,7 +74,10 @@ fn read_seconds(bytes: &mut &[u8], fallback: Option<u32>) -> CacheSeconds {
 }
 
 fn parse(mut bytes: &[u8]) -> CacheDirectives {
-    let mut result = CacheDirectives::default();
+    let mut result = CacheDirectives {
+        has_field_value: !bytes.is_empty(),
+        ..Default::default()
+    };
     loop {
         bytes = trim_space(bytes);
         if !bytes.first().is_some_and(|&b| word_start(b)) {
@@ -180,6 +184,14 @@ pub extern "C" fn rust_net_expired_cache_disposition(
 #[cfg(test)]
 mod revalidation_tests {
     use super::*;
+
+    #[test]
+    fn field_presence_is_independent_of_recognized_directives() {
+        assert!(!parse(b"").has_field_value);
+        for value in [b" ".as_slice(), b"unknown", b"max-age=0"] {
+            assert!(parse(value).has_field_value);
+        }
+    }
 
     #[test]
     fn directive_precedence_and_boundaries() {

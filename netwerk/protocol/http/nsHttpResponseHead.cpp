@@ -7,7 +7,6 @@
 
 #include <algorithm>
 
-#include "CacheControlParser.h"
 #include "HttpLog.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/TextUtils.h"
@@ -839,34 +838,18 @@ int64_t nsHttpResponseHead::TotalEntitySize() {
 
 
 void nsHttpResponseHead::ParseCacheControl(const char* val) {
-  if (!(val && *val)) {
-    // clear flags
-    mHasCacheControl = false;
-    mCacheControlPublic = false;
-    mCacheControlPrivate = false;
-    mCacheControlNoCache = false;
-    mCacheControlNoStore = false;
-    mCacheControlImmutable = false;
-    mCacheControlStaleWhileRevalidateSet = false;
-    mCacheControlStaleWhileRevalidate = 0;
-    mCacheControlMaxAgeSet = false;
-    mCacheControlMaxAge = 0;
-    return;
-  }
-
-  nsDependentCString cacheControlRequestHeader(val);
-  CacheControlParser cacheControlRequest(cacheControlRequestHeader);
-
-  mHasCacheControl = true;
-  mCacheControlPublic = cacheControlRequest.Public();
-  mCacheControlPrivate = cacheControlRequest.Private();
-  mCacheControlNoCache = cacheControlRequest.NoCache();
-  mCacheControlNoStore = cacheControlRequest.NoStore();
-  mCacheControlImmutable = cacheControlRequest.Immutable();
-  mCacheControlStaleWhileRevalidateSet =
-      cacheControlRequest.StaleWhileRevalidate(
-          &mCacheControlStaleWhileRevalidate);
-  mCacheControlMaxAgeSet = cacheControlRequest.MaxAge(&mCacheControlMaxAge);
+  nsDependentCString field(val ? val : "");
+  const auto directives = rust_net_parse_cache_control(&field);
+  mHasCacheControl = directives.has_field_value;
+  mCacheControlPublic = directives.public_cache;
+  mCacheControlPrivate = directives.private_cache;
+  mCacheControlNoCache = directives.no_cache;
+  mCacheControlNoStore = directives.no_store;
+  mCacheControlImmutable = directives.immutable;
+  mCacheControlStaleWhileRevalidateSet = directives.stale_while_revalidate.present;
+  mCacheControlStaleWhileRevalidate = directives.stale_while_revalidate.value;
+  mCacheControlMaxAgeSet = directives.max_age.present;
+  mCacheControlMaxAge = directives.max_age.value;
 }
 
 void nsHttpResponseHead::ParsePragma(const char* val) {
