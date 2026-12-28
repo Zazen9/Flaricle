@@ -8,7 +8,6 @@
 
 #include "mozilla/AppShutdown.h"
 #include "mozilla/CompactPair.h"
-#include "mozilla/Encoding.h"
 #include "mozilla/Mutex.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/StaticPrefs_network.h"
@@ -954,13 +953,6 @@ static auto MakeNameMatcher(const nsACString& aName) {
   return [&aName](const auto& param) { return param.mKey.Equals(aName); };
 }
 
-static void AssignMaybeInvalidUTF8String(const nsACString& aSource,
-                                         nsACString& aDest) {
-  if (NS_FAILED(UTF_8_ENCODING->DecodeWithoutBOMHandling(aSource, aDest))) {
-    MOZ_CRASH("Out of memory when converting URL params.");
-  }
-}
-
 namespace mozilla {
 
 bool URLParams::Has(const nsACString& aName) {
@@ -1044,50 +1036,11 @@ void URLParams::DecodeString(const nsACString& aInput, nsACString& aOutput) {
 }
 
 /* static */
-bool URLParams::ParseNextInternal(const char*& aStart, const char* const aEnd,
-                                  bool aShouldDecode, nsACString* aOutputName,
-                                  nsACString* aOutputValue,
-                                  bool& aOutputHasEquals) {
-  nsDependentCSubstring string;
-
-  const char* const iter = std::find(aStart, aEnd, '&');
-  if (iter != aEnd) {
-    string.Rebind(aStart, iter);
-    aStart = iter + 1;
-  } else {
-    string.Rebind(aStart, aEnd);
-    aStart = aEnd;
-  }
-
-  if (string.IsEmpty()) {
-    return false;
-  }
-
-  const auto* const eqStart = string.BeginReading();
-  const auto* const eqEnd = string.EndReading();
-  const auto* const eqIter = std::find(eqStart, eqEnd, '=');
-
-  aOutputHasEquals = (eqIter != eqEnd);
-
-  nsDependentCSubstring name;
-  nsDependentCSubstring value;
-
-  if (eqIter != eqEnd) {
-    name.Rebind(eqStart, eqIter);
-    value.Rebind(eqIter + 1, eqEnd);
-  } else {
-    name.Rebind(string, 0);
-  }
-
-  if (aShouldDecode) {
-    DecodeString(name, *aOutputName);
-    DecodeString(value, *aOutputValue);
-    return true;
-  }
-
-  AssignMaybeInvalidUTF8String(name, *aOutputName);
-  AssignMaybeInvalidUTF8String(value, *aOutputValue);
-  return true;
+bool URLParams::ParseNextInternal(const nsACString& aInput, uint32_t& aOffset,
+                                  bool aShouldDecode, nsACString& aName,
+                                  nsACString& aValue, bool& aHasEquals) {
+  return net::rust_net_next_url_param(&aInput, &aOffset, aShouldDecode, &aName,
+                                      &aValue, &aHasEquals);
 }
 
 /* static */

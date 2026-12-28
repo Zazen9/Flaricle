@@ -419,6 +419,47 @@ pub extern "C" fn rust_net_decode_url_param(output: &mut nsACString, start: u32)
     }
 }
 
+#[no_mangle]
+pub extern "C" fn rust_net_next_url_param(
+    query: &nsACString,
+    offset: &mut u32,
+    decode: bool,
+    name: &mut nsACString,
+    value: &mut nsACString,
+    has_equals: &mut bool,
+) -> bool {
+    let remaining = &query[*offset as usize..];
+    let Some(start) = remaining.iter().position(|&b| b != b'&') else {
+        *offset = query.len() as u32;
+        return false;
+    };
+    let tail = &remaining[start..];
+    let field = match tail.iter().position(|&b| b == b'&') {
+        Some(end) => {
+            *offset += (start + end + 1) as u32;
+            &tail[..end]
+        }
+        None => {
+            *offset = query.len() as u32;
+            tail
+        }
+    };
+
+    let mut parts = field.splitn(2, |&b| b == b'=');
+    let key = parts.next().unwrap();
+    let val = parts.next();
+    *has_equals = val.is_some();
+    for (bytes, dest) in [(key, name), (val.unwrap_or_default(), value)] {
+        if decode {
+            dest.assign(bytes);
+            rust_net_decode_url_param(dest, 0);
+        } else {
+            dest.assign(String::from_utf8_lossy(bytes).as_ref());
+        }
+    }
+    true
+}
+
 fn trimmed_uri_range(input: &[u8]) -> std::ops::Range<usize> {
     let start = input.iter().position(|&b| b > b' ').unwrap_or(input.len());
     let end = input[start..]

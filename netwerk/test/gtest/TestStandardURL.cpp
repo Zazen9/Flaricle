@@ -81,6 +81,33 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, ParseURLParamFields)
+{
+  const auto query = "&&x&x=&=a=b&&%26=%3D+\xff&stop&after&&"_ns;
+  for (const bool decode : {false, true}) {
+    unsigned seen = 0;
+    const nsLiteralCString names[] = {"x"_ns, "x"_ns, ""_ns,
+                                      decode ? "&"_ns : "%26"_ns, "stop"_ns};
+    const nsLiteralCString values[] = {
+        ""_ns, ""_ns, "a=b"_ns,
+        decode ? "= \xef\xbf\xbd"_ns : "%3D+\xef\xbf\xbd"_ns, ""_ns};
+    constexpr bool equals[] = {false, true, true, true, false};
+    EXPECT_FALSE(URLParams::ParseWithEquals(
+        query, decode,
+        [&](const nsCString& name, const nsCString& value, bool hasEquals) {
+          EXPECT_EQ(name, names[seen]);
+          EXPECT_EQ(value, values[seen]);
+          EXPECT_EQ(hasEquals, equals[seen]);
+          return ++seen < std::size(names);
+        }));
+    EXPECT_EQ(seen, std::size(names));
+  }
+  EXPECT_TRUE(URLParams::Parse("&&&"_ns, true, [](auto&&, auto&&) {
+    ADD_FAILURE() << "Empty segments should be skipped";
+    return false;
+  }));
+}
+
 TEST(TestStandardURL, SortURLParamKeys)
 {
   URLParams params;

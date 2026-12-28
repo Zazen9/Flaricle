@@ -254,17 +254,15 @@ class URLParams final {
   template <typename ParamHandler>
   static bool ParseWithEquals(const nsACString& aInput, bool aShouldDecode,
                               ParamHandler aParamHandler) {
-    const char* start = aInput.BeginReading();
-    const char* const end = aInput.EndReading();
-
-    while (start != end) {
+    uint32_t offset = 0;
+    while (offset < aInput.Length()) {
       nsAutoCString name;
       nsAutoCString value;
       bool hasEquals = false;
 
-      if (!ParseNextInternal(start, end, aShouldDecode, &name, &value,
+      if (!ParseNextInternal(aInput, offset, aShouldDecode, name, value,
                              hasEquals)) {
-        continue;
+        break;
       }
 
       if (!aParamHandler(std::move(name), std::move(value), hasEquals)) {
@@ -354,10 +352,9 @@ class URLParams final {
   void Sort();
 
  private:
-  static bool ParseNextInternal(const char*& aStart, const char* aEnd,
-                                bool aShouldDecode, nsACString* aOutputName,
-                                nsACString* aOutputValue,
-                                bool& aOutputHasEquals);
+  static bool ParseNextInternal(const nsACString& aInput, uint32_t& aOffset,
+                                bool aShouldDecode, nsACString& aName,
+                                nsACString& aValue, bool& aHasEquals);
 
   struct Param {
     nsCString mKey;
