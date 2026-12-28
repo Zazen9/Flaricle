@@ -2,6 +2,31 @@
 #include "gtest/gtest.h"
 #include "nsURLHelper.h"
 
+TEST(TestDNSHost, NameCharacters)
+{
+  EXPECT_TRUE(net_IsValidDNSHost("Az0-9.$+_example"_ns));
+  EXPECT_TRUE(net_IsValidDNSHost(""_ns));
+  EXPECT_FALSE(net_IsValidDNSHost("example com"_ns));
+  EXPECT_FALSE(net_IsValidDNSHost("example/com"_ns));
+}
+
+TEST(TestDNSHost, LengthLimit)
+{
+  nsCString host;
+  for (size_t i = 0; i < 253; ++i) {
+    host.Append('a');
+  }
+  EXPECT_TRUE(net_IsValidDNSHost(host));
+  host.Append('a');
+  EXPECT_FALSE(net_IsValidDNSHost(host));
+}
+
+TEST(TestDNSHost, IPLiteralFallback)
+{
+  EXPECT_TRUE(net_IsValidDNSHost("2001:db8::1"_ns));
+  EXPECT_FALSE(net_IsValidDNSHost("2001:db8::xyz"_ns));
+}
+
 TEST(TestIsValidIp, IPV4Localhost)
 {
   constexpr auto ip = "127.0.0.1"_ns;

@@ -880,21 +880,7 @@ bool net_IsValidDNSHost(const nsACString& host) {
     return false;
   }
 
-  const char* end = host.EndReading();
-  // Use explicit whitelists to select which characters we are
-  // willing to send to lower-level DNS logic. This is more
-  // self-documenting, and can also be slightly faster than the
-  // blacklist approach, since DNS names are the common case, and
-  // the commonest characters will tend to be near the start of
-  // the list.
-
-  // Whitelist for DNS names (RFC 1035) with extra characters added
-  // for pragmatic reasons "$+_"
-  // see https://bugzilla.mozilla.org/show_bug.cgi?id=355181#c2
-  if (net_FindCharNotInSet(host.BeginReading(), end,
-                           "abcdefghijklmnopqrstuvwxyz"
-                           ".-0123456789"
-                           "ABCDEFGHIJKLMNOPQRSTUVWXYZ$+_") == end) {
+  if (mozilla::net::rust_net_has_dns_name_chars(&host)) {
     return true;
   }
 

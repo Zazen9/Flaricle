@@ -137,6 +137,14 @@ fn canonicalize_language_tag(token: &mut [u8]) {
     }
 }
 
+// Gecko also accepts the nonstandard DNS name characters $, + and _ (bug 355181).
+#[no_mangle]
+pub extern "C" fn rust_net_has_dns_name_chars(host: &nsACString) -> bool {
+    host.iter().all(|&byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'$' | b'+' | b'_')
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn rust_net_is_valid_ipv4_addr(addr: &nsACString) -> bool {
     is_valid_ipv4_addr(addr)
