@@ -5,12 +5,12 @@
 #ifndef CacheControlParser_h_
 #define CacheControlParser_h_
 
-#include "mozilla/Tokenizer.h"
+#include "mozilla/net/rust_helper.h"
 
 namespace mozilla {
 namespace net {
 
-class CacheControlParser final : Tokenizer {
+class CacheControlParser final {
  public:
   explicit CacheControlParser(nsACString const& header);
 
@@ -25,23 +25,7 @@ class CacheControlParser final : Tokenizer {
   bool Immutable();
 
  private:
-  void Directive();
-  void IgnoreDirective();
-  [[nodiscard]] bool SecondsValue(uint32_t* seconds, uint32_t defaultVal = 0);
-
-  bool mMaxAgeSet;
-  uint32_t mMaxAge;
-  bool mMaxStaleSet;
-  uint32_t mMaxStale;
-  bool mMinFreshSet;
-  uint32_t mMinFresh;
-  bool mStaleWhileRevalidateSet;
-  uint32_t mStaleWhileRevalidate;
-  bool mNoCache;
-  bool mNoStore;
-  bool mPublic;
-  bool mPrivate;
-  bool mImmutable;
+  CacheDirectives mDirectives;
 };
 
 }  // namespace net

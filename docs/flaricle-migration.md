@@ -88,6 +88,8 @@ HTTP token validation, header value validation and case-insensitive token lookup
 
 Alt-Svc and Server-Timing parameter lists now use Rust for quote-aware list boundaries, parameter names, values and unescaping. Gecko owns the header and exposes the parsed pairs through its existing API. Alt-Svc retains permissive unquoted values and Server-Timing uses token validation. The native `HttpFields.ParameterLists` and `HttpFields.BoundedParameterList` tests exercise the boundary.
 
+Cache-Control directive parsing for HTTP requests and responses runs in `netwerk_helper`. The Rust parser borrows the header bytes and returns directive flags and optional 32-bit lifetimes. Gecko’s existing accessors retain the distinction between an absent lifetime and an explicit zero. The `TestCacheControlParser` suite covers repeated directives, overflow, quoted lists and partial results after malformed input.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

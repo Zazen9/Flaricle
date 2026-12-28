@@ -44,7 +44,7 @@ TEST(TestCacheControlParser, NegaTiveMaxStale)
   ASSERT_EQ(max_age, 3600U);
   uint32_t max_stale;
   ASSERT_TRUE(cc.MaxStale(&max_stale));
-  ASSERT_EQ(max_stale, PR_UINT32_MAX);
+  ASSERT_EQ(max_stale, UINT32_MAX);
   ASSERT_TRUE(cc.Private());
 }
 
@@ -58,7 +58,7 @@ TEST(TestCacheControlParser, EmptyMaxStale)
   ASSERT_EQ(max_age, 3600U);
   uint32_t max_stale;
   ASSERT_TRUE(cc.MaxStale(&max_stale));
-  ASSERT_EQ(max_stale, PR_UINT32_MAX);
+  ASSERT_EQ(max_stale, UINT32_MAX);
   ASSERT_TRUE(cc.Private());
 }
 // cache control parser case-insensitive`
@@ -103,4 +103,45 @@ TEST(TestCacheControlParser, NoCacheAfterNoStore)
   CacheControlParser cc("no-store, no-cache"_ns);
   ASSERT_TRUE(cc.NoCache());
   ASSERT_TRUE(cc.NoStore());
+}
+
+TEST(TestCacheControlParser, DuplicateAndOverflowSeconds)
+{
+  CacheControlParser cc("max-age=8,max-age=4294967296,max-stale=4294967296,"
+                        "min-fresh=4294967295,stale-while-revalidate=0"_ns);
+  uint32_t seconds = 99;
+  EXPECT_FALSE(cc.MaxAge(&seconds));
+  EXPECT_EQ(seconds, 0u);
+  EXPECT_TRUE(cc.MaxStale(&seconds));
+  EXPECT_EQ(seconds, UINT32_MAX);
+  EXPECT_TRUE(cc.MinFresh(&seconds));
+  EXPECT_EQ(seconds, UINT32_MAX);
+  EXPECT_TRUE(cc.StaleWhileRevalidate(&seconds));
+  EXPECT_EQ(seconds, 0u);
+}
+
+TEST(TestCacheControlParser, QuotedDirectiveLists)
+{
+  CacheControlParser cc("extension=\"public,max-age=1\", no-cache=\"a,b\","
+                        "\tMaX-AgE = 0007, immutable"_ns);
+  uint32_t seconds;
+  EXPECT_FALSE(cc.Public());
+  EXPECT_TRUE(cc.NoCache());
+  EXPECT_TRUE(cc.MaxAge(&seconds));
+  EXPECT_EQ(seconds, 7u);
+  EXPECT_TRUE(cc.Immutable());
+
+  CacheControlParser incomplete("no-store, unknown=\"x, public"_ns);
+  EXPECT_TRUE(incomplete.NoStore());
+  EXPECT_FALSE(incomplete.Public());
+}
+
+TEST(TestCacheControlParser, StopAfterMalformedSeparator)
+{
+  CacheControlParser cc("private, min-fresh=3x, no-cache"_ns);
+  uint32_t seconds;
+  EXPECT_TRUE(cc.Private());
+  EXPECT_TRUE(cc.MinFresh(&seconds));
+  EXPECT_EQ(seconds, 3u);
+  EXPECT_FALSE(cc.NoCache());
 }

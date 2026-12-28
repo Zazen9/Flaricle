@@ -8,134 +8,37 @@ namespace mozilla {
 namespace net {
 
 CacheControlParser::CacheControlParser(nsACString const& aHeader)
-    : Tokenizer(aHeader, nullptr, "-_"),
-      mMaxAgeSet(false),
-      mMaxAge(0),
-      mMaxStaleSet(false),
-      mMaxStale(0),
-      mMinFreshSet(false),
-      mMinFresh(0),
-      mStaleWhileRevalidateSet(false),
-      mStaleWhileRevalidate(0),
-      mNoCache(false),
-      mNoStore(false),
-      mPublic(false),
-      mPrivate(false),
-      mImmutable(false) {
-  SkipWhites();
-  if (!CheckEOF()) {
-    Directive();
-  }
-}
-
-void CacheControlParser::Directive() {
-  nsAutoCString word;
-  do {
-    SkipWhites();
-    if (!ReadWord(word)) {
-      return;
-    }
-
-    ToLowerCase(word);
-    if (word == "no-cache") {
-      mNoCache = true;
-      IgnoreDirective();  // ignore any optionally added values
-    } else if (word == "no-store") {
-      mNoStore = true;
-    } else if (word == "max-age") {
-      mMaxAgeSet = SecondsValue(&mMaxAge);
-    } else if (word == "max-stale") {
-      mMaxStaleSet = SecondsValue(&mMaxStale, PR_UINT32_MAX);
-    } else if (word == "min-fresh") {
-      mMinFreshSet = SecondsValue(&mMinFresh);
-    } else if (word == "stale-while-revalidate") {
-      mStaleWhileRevalidateSet = SecondsValue(&mStaleWhileRevalidate);
-    } else if (word == "public") {
-      mPublic = true;
-    } else if (word == "private") {
-      mPrivate = true;
-    } else if (word == "immutable") {
-      mImmutable = true;
-    } else {
-      IgnoreDirective();
-    }
-
-    SkipWhites();
-    if (CheckEOF()) {
-      return;
-    }
-
-  } while (CheckChar(','));
-
-  NS_WARNING("Unexpected input in Cache-control header value");
-}
-
-bool CacheControlParser::SecondsValue(uint32_t* seconds, uint32_t defaultVal) {
-  SkipWhites();
-  if (!CheckChar('=')) {
-    IgnoreDirective();
-    *seconds = defaultVal;
-    return !!defaultVal;
-  }
-
-  SkipWhites();
-  if (!ReadInteger(seconds)) {
-    NS_WARNING("Unexpected value in Cache-control header value");
-    IgnoreDirective();
-    *seconds = defaultVal;
-    return !!defaultVal;
-  }
-
-  return true;
-}
-
-void CacheControlParser::IgnoreDirective() {
-  Token t;
-  while (Next(t)) {
-    if (t.Equals(Token::Char(',')) || t.Equals(Token::EndOfFile())) {
-      Rollback();
-      break;
-    }
-    if (t.Equals(Token::Char('"'))) {
-      SkipUntil(Token::Char('"'));
-      if (!CheckChar('"')) {
-        NS_WARNING(
-            "Missing quoted string expansion in Cache-control header value");
-        break;
-      }
-    }
-  }
-}
+    : mDirectives(rust_net_parse_cache_control(&aHeader)) {}
 
 bool CacheControlParser::MaxAge(uint32_t* seconds) {
-  *seconds = mMaxAge;
-  return mMaxAgeSet;
+  *seconds = mDirectives.max_age.value;
+  return mDirectives.max_age.present;
 }
 
 bool CacheControlParser::MaxStale(uint32_t* seconds) {
-  *seconds = mMaxStale;
-  return mMaxStaleSet;
+  *seconds = mDirectives.max_stale.value;
+  return mDirectives.max_stale.present;
 }
 
 bool CacheControlParser::MinFresh(uint32_t* seconds) {
-  *seconds = mMinFresh;
-  return mMinFreshSet;
+  *seconds = mDirectives.min_fresh.value;
+  return mDirectives.min_fresh.present;
 }
 
 bool CacheControlParser::StaleWhileRevalidate(uint32_t* seconds) {
-  *seconds = mStaleWhileRevalidate;
-  return mStaleWhileRevalidateSet;
+  *seconds = mDirectives.stale_while_revalidate.value;
+  return mDirectives.stale_while_revalidate.present;
 }
 
-bool CacheControlParser::NoCache() { return mNoCache; }
+bool CacheControlParser::NoCache() { return mDirectives.no_cache; }
 
-bool CacheControlParser::NoStore() { return mNoStore; }
+bool CacheControlParser::NoStore() { return mDirectives.no_store; }
 
-bool CacheControlParser::Public() { return mPublic; }
+bool CacheControlParser::Public() { return mDirectives.public_cache; }
 
-bool CacheControlParser::Private() { return mPrivate; }
+bool CacheControlParser::Private() { return mDirectives.private_cache; }
 
-bool CacheControlParser::Immutable() { return mImmutable; }
+bool CacheControlParser::Immutable() { return mDirectives.immutable; }
 
 }  // namespace net
 }  // namespace mozilla

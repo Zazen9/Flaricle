@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "CacheControlParser.h"
+#include "mozilla/Tokenizer.h"
 #include "HttpLog.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/TextUtils.h"
