@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent } from "@testing-library/react";
 import { WrapWithProvider } from "test/jest/test-utils";
 import {
   _DSCard as DSCard,
@@ -11,8 +11,7 @@ import {
   DSSource,
   PlaceholderDSCard,
 } from "content-src/components/DiscoveryStreamComponents/DSCard/DSCard";
-import { SafeAnchor } from "content-src/components/DiscoveryStreamComponents/SafeAnchor/SafeAnchor";
-import { actionCreators as ac, actionTypes as at } from "common/Actions.mjs";
+import { actionTypes as at } from "common/Actions.mjs";
 import { INITIAL_STATE, reducers } from "common/Reducers.sys.mjs";
 import { Provider } from "react-redux";
 import { createStore, combineReducers } from "redux";
@@ -78,26 +77,6 @@ describe("<DSCard>", () => {
     expect(anchor).toHaveAttribute("href", "https://foo.com");
   });
 
-  it("should label an organic card link for dwell time", () => {
-    const renderSpy = jest.spyOn(SafeAnchor.prototype, "render");
-    act(() => cardRef.current.forceUpdate());
-    expect(renderSpy.mock.contexts.at(-1).props).toHaveProperty(
-      "dwellLabel",
-      "story_organic"
-    );
-    renderSpy.mockRestore();
-  });
-
-  it("should label a sponsored card link for dwell time", () => {
-    const renderSpy = jest.spyOn(SafeAnchor.prototype, "render");
-    setProps({ flightId: "12345" });
-    expect(renderSpy.mock.contexts.at(-1).props).toHaveProperty(
-      "dwellLabel",
-      "story_sponsored"
-    );
-    renderSpy.mockRestore();
-  });
-
   it("opens a story from the menu without reporting its click or layout", () => {
     // DSLinkMenu is connected, so it dispatches through the store rather than
     // the dispatch prop.
@@ -121,10 +100,6 @@ describe("<DSCard>", () => {
     expect(open.data).not.toHaveProperty("format");
     expect(open.data).not.toHaveProperty("dwell_label");
     expect(open.data).not.toHaveProperty("dwell_id");
-  });
-
-  it("should pass onLinkClick prop", () => {
-    expect(typeof cardRef.current.onLinkClick).toBe("function");
   });
 
   it("should pass isSponsored=false when flightId is not provided", () => {
@@ -239,223 +214,47 @@ describe("<DSCard>", () => {
     );
   });
 
-  describe("doesLinkTopicMatchSelectedTopic", () => {
-    it("should return 'not-set' when selectedTopics is not set", () => {
+  it.each([undefined, "flight-123"])(
+    "opens story with flight %s using only navigation data",
+    flightId => {
       setProps({
-        id: "fooidx",
-        pos: 1,
-        type: "foo",
-        topic: "bar",
-        selectedTopics: "",
-        availableTopics: "foo, bar, baz, qux",
+        flightId,
+        shim: { click: "click-token" },
+        pos: 3,
+        topic: "science",
       });
-      const matchesSelectedTopic =
-        cardRef.current.doesLinkTopicMatchSelectedTopic();
-      expect(matchesSelectedTopic).toEqual("not-set");
-    });
-
-    it("should return 'topic-not-selectable' when topic is not in availableTopics", () => {
-      setProps({
-        id: "fooidx",
-        pos: 1,
-        type: "foo",
-        topic: "qux",
-        selectedTopics: "foo, bar, baz",
-        availableTopics: "foo, bar, baz",
-      });
-      const matchesSelectedTopic =
-        cardRef.current.doesLinkTopicMatchSelectedTopic();
-      expect(matchesSelectedTopic).toEqual("topic-not-selectable");
-    });
-
-    it("should return 'true' when topic is in selectedTopics", () => {
-      setProps({
-        id: "fooidx",
-        pos: 1,
-        type: "foo",
-        topic: "qux",
-        selectedTopics: "foo, bar, baz, qux",
-        availableTopics: "foo, bar, baz, qux",
-      });
-      const matchesSelectedTopic =
-        cardRef.current.doesLinkTopicMatchSelectedTopic();
-      expect(matchesSelectedTopic).toEqual("true");
-    });
-
-    it("should return 'false' when topic is NOT in selectedTopics", () => {
-      setProps({
-        id: "fooidx",
-        pos: 1,
-        type: "foo",
-        topic: "qux",
-        selectedTopics: "foo, bar, baz",
-        availableTopics: "foo, bar, baz, qux",
-      });
-      const matchesSelectedTopic =
-        cardRef.current.doesLinkTopicMatchSelectedTopic();
-      expect(matchesSelectedTopic).toEqual("false");
-    });
-  });
-
-  describe("onLinkClick", () => {
-    let fakeWindow;
-
-    beforeEach(() => {
-      dispatch = jest.fn();
-      fakeWindow = {
-        requestIdleCallback: jest.fn().mockReturnValue(1),
-        cancelIdleCallback: jest.fn(),
-        innerWidth: 1000,
-        innerHeight: 900,
-      };
-      cardRef = React.createRef();
-      currentProps = { ...DEFAULT_PROPS, windowObj: fakeWindow };
-      wrapper = render(
-        <WrapWithProvider>
-          <DSCard dispatch={dispatch} ref={cardRef} {...currentProps} />
-        </WrapWithProvider>
-      );
-    });
-
-    it("should call dispatch with the correct events", () => {
-      setProps({ id: "fooidx", pos: 1, type: "foo" });
-
-      jest
-        .spyOn(cardRef.current, "doesLinkTopicMatchSelectedTopic")
-        .mockReturnValue(undefined);
-
-      cardRef.current.onLinkClick();
-
+      const anchor = wrapper.container.querySelector("a.ds-card-link");
+      dispatch.mockClear();
+      expect(fireEvent.contextMenu(anchor)).toBe(true);
+      expect(
+        fireEvent(
+          anchor,
+          new MouseEvent("auxclick", {
+            bubbles: true,
+            cancelable: true,
+            button: 1,
+          })
+        )
+      ).toBe(true);
+      expect(dispatch).not.toHaveBeenCalled();
+      fireEvent.click(anchor, { ctrlKey: true });
       expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(dispatch).toHaveBeenCalledWith(
-        ac.DiscoveryStreamUserEvent({
-          event: "CLICK",
-          source: "FOO",
-          action_position: 1,
-          value: {
-            event_source: "card",
-            card_type: "organic",
-            recommendation_id: undefined,
-            tile_id: "fooidx",
-            scheduled_corpus_item_id: undefined,
-            corpus_item_id: undefined,
-            recommended_at: undefined,
-            received_rank: undefined,
-            topic: undefined,
-            features: undefined,
-            matches_selected_topic: undefined,
-            selected_topics: undefined,
-            attribution: undefined,
-            format: "medium-card",
-          },
-        })
-      );
-    });
-
-    it("should send the click payload as an open intent", () => {
-      setProps({ id: "fooidx", pos: 9, type: "foo" });
-      jest
-        .spyOn(cardRef.current, "doesLinkTopicMatchSelectedTopic")
-        .mockReturnValue(undefined);
-
-      cardRef.current.onLinkOpenIntent({
-        currentTarget: { href: "https://example.com/" },
-      });
-
-      expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(dispatch).toHaveBeenCalledWith(
-        ac.OnlyToMain({
-          type: at.BROWSER_LINK_OPEN_INTENT,
-          data: {
-            url: "https://example.com/",
-            userEvent: cardRef.current.getClickEventData(),
-          },
-        })
-      );
-      expect(dispatch.mock.calls[0][0].data.userEvent.action_position).toBe(9);
-    });
-
-    it("should set the right card_type on spocs", () => {
-      setProps({
-        id: "fooidx",
-        pos: 1,
-        type: "foo",
-        flightId: 12345,
-        format: "spoc",
-      });
-      jest
-        .spyOn(cardRef.current, "doesLinkTopicMatchSelectedTopic")
-        .mockReturnValue(undefined);
-      cardRef.current.onLinkClick();
-
-      expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(dispatch).toHaveBeenCalledWith(
-        ac.DiscoveryStreamUserEvent({
-          event: "CLICK",
-          source: "FOO",
-          action_position: 1,
-          value: {
-            event_source: "card",
-            card_type: "spoc",
-            recommendation_id: undefined,
-            tile_id: "fooidx",
-            scheduled_corpus_item_id: undefined,
-            corpus_item_id: undefined,
-            recommended_at: undefined,
-            received_rank: undefined,
-            topic: undefined,
-            features: undefined,
-            matches_selected_topic: undefined,
-            selected_topics: undefined,
-            attribution: undefined,
-            format: "spoc",
-          },
-        })
-      );
-    });
-
-    it("should call dispatch with a shim", () => {
-      setProps({
-        id: "fooidx",
-        pos: 1,
-        type: "foo",
-        shim: {
-          click: "click shim",
+      const [[action]] = dispatch.mock.calls;
+      expect(action.type).toBe(at.OPEN_LINK);
+      expect(action.data).toEqual({
+        url: anchor.href,
+        referrer: "https://getpocket.com/recommendations",
+        is_sponsored: !!flightId,
+        event: {
+          altKey: false,
+          button: 0,
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey: false,
         },
       });
-
-      jest
-        .spyOn(cardRef.current, "doesLinkTopicMatchSelectedTopic")
-        .mockReturnValue(undefined);
-      cardRef.current.onLinkClick();
-
-      expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(dispatch).toHaveBeenCalledWith(
-        ac.DiscoveryStreamUserEvent({
-          event: "CLICK",
-          source: "FOO",
-          action_position: 1,
-          value: {
-            event_source: "card",
-            card_type: "organic",
-            recommendation_id: undefined,
-            tile_id: "fooidx",
-            shim: "click shim",
-            scheduled_corpus_item_id: undefined,
-            corpus_item_id: undefined,
-            recommended_at: undefined,
-            received_rank: undefined,
-            topic: undefined,
-            features: undefined,
-            matches_selected_topic: undefined,
-            selected_topics: undefined,
-            attribution: undefined,
-            format: "medium-card",
-          },
-        })
-      );
-    });
-  });
+    }
+  );
 
   describe("DSCard with CTA", () => {
     beforeEach(() => {
