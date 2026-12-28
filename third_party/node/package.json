@@ -5,6 +5,7 @@
   "license": "MPL-2.0",
   "packageManager": "pnpm@11.22.0",
   "dependencies": {
+    "@babel/preset-typescript": "7.27.1",
     "prop-types": "15.7.2",
     "react": "19.2.0",
     "react-dom": "19.2.0",
