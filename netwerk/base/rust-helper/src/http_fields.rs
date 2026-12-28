@@ -94,6 +94,83 @@ fn space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r')
 }
 
+fn trim_field_space(field: &[u8]) -> &[u8] {
+    let Some(start) = field.iter().position(|&b| !space(b)) else {
+        return &[];
+    };
+    let end = field.iter().rposition(|&b| !space(b)).unwrap();
+    &field[start..=end]
+}
+
+fn response_content_length(header: &[u8]) -> Result<i64, nserror::nsresult> {
+    use nserror::{NS_ERROR_ILLEGAL_VALUE, NS_ERROR_NOT_AVAILABLE};
+
+    // Fetch compares the text of every split value before interpreting the number.
+    let mut values = header.split(|&b| b == b',').map(trim_field_space);
+    let first = values.next().unwrap();
+    if values.any(|value| value != first) {
+        return Err(NS_ERROR_ILLEGAL_VALUE);
+    }
+
+    // Preserve the native strtoll boundary and leading C whitespace.
+    let number = first.split(|&b| b == 0).next().unwrap();
+    let text = std::str::from_utf8(number).map_err(|_| NS_ERROR_NOT_AVAILABLE)?;
+    text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
+        .parse::<i64>()
+        .ok()
+        .filter(|&n| n >= 0)
+        .ok_or(NS_ERROR_NOT_AVAILABLE)
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_parse_content_length(
+    header: &nsACString,
+    length: &mut i64,
+) -> nserror::nsresult {
+    match response_content_length(header) {
+        Ok(value) => {
+            *length = value;
+            nserror::NS_OK
+        }
+        Err(error) => error,
+    }
+}
+
+#[cfg(test)]
+mod content_length_tests {
+    use super::response_content_length;
+    use nserror::{NS_ERROR_ILLEGAL_VALUE, NS_ERROR_NOT_AVAILABLE};
+
+    #[test]
+    fn repeated_values_require_identical_spelling() {
+        assert_eq!(response_content_length(b" 012,\t012 "), Ok(12));
+        for field in [b"012,12".as_slice(), b"12,", b"invalid,12"] {
+            assert_eq!(response_content_length(field), Err(NS_ERROR_ILLEGAL_VALUE));
+        }
+    }
+
+    #[test]
+    fn numeric_boundaries() {
+        assert_eq!(
+            response_content_length(b"9223372036854775807"),
+            Ok(i64::MAX)
+        );
+        assert_eq!(response_content_length(b"-00"), Ok(0));
+        assert_eq!(response_content_length(b"\x0b+12"), Ok(12));
+        assert_eq!(response_content_length(b"42\0suffix"), Ok(42));
+        for field in [
+            b"".as_slice(),
+            b",",
+            b"2x",
+            b"-1",
+            b"9223372036854775808",
+            b"1\x0c",
+        ] {
+            assert_eq!(response_content_length(field), Err(NS_ERROR_NOT_AVAILABLE));
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn rust_net_http_parameter(
     list: &nsACString,
