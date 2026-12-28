@@ -397,40 +397,21 @@ void nsHttpHeaderArray::FlattenOriginalHeader(nsACString& buf) {
 void nsHttpHeaderArray::FlattenInternal(nsACString& buf, bool pruneProxyHeaders,
                                         bool pruneTransients,
                                         bool original) const {
-  auto shouldInclude = [&](const nsEntry& entry) {
-    if (original) return entry.variety != eVarietyResponse;
-    if (entry.variety == eVarietyResponseNetOriginal) return false;
-    if (pruneProxyHeaders && (entry.header == nsHttp::Proxy_Authorization ||
-                              entry.header == nsHttp::Proxy_Connection)) {
-      return false;
-    }
-    if (pruneTransients &&
-        (entry.value.IsEmpty() || entry.header == nsHttp::Connection ||
-         entry.header == nsHttp::Proxy_Connection ||
-         entry.header == nsHttp::Keep_Alive ||
-         entry.header == nsHttp::WWW_Authenticate ||
-         entry.header == nsHttp::Proxy_Authenticate ||
-         entry.header == nsHttp::Trailer ||
-         entry.header == nsHttp::Transfer_Encoding ||
-         entry.header == nsHttp::Upgrade ||
-         // XXX this will cause problems when we start honoring
-         // Cache-Control: no-cache="set-cookie", what to do?
-         entry.header == nsHttp::Set_Cookie)) {
-      return false;
-    }
-    return true;
-  };
-
   AutoTArray<HttpWireField, 32> fields;
   for (const auto& entry : mHeaders) {
-    if (!shouldInclude(entry)) continue;
+    if (entry.variety ==
+        (original ? eVarietyResponse : eVarietyResponseNetOriginal)) {
+      continue;
+    }
     const auto& name = entry.headerNameOriginal.IsEmpty()
                            ? entry.header.val()
                            : entry.headerNameOriginal;
-    fields.AppendElement(HttpWireField{&name, &entry.value});
+    fields.AppendElement(
+        HttpWireField{&entry.header.val(), &name, &entry.value});
   }
   if (!fields.IsEmpty()) {
-    rust_net_append_header_fields(&buf, fields.Elements(), fields.Length());
+    rust_net_append_header_fields(&buf, fields.Elements(), fields.Length(),
+                                  pruneProxyHeaders, pruneTransients);
   }
 }
 
