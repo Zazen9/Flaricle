@@ -279,7 +279,7 @@ nsresult DownloadPlatform::MaybeWriteDownloadOriginInformation(
   NS_ENSURE_ARG(aSourceUrl);
 
   RefPtr mozPromise = widget::WinUtils::MaybeWriteFileZoneId(
-      aTargetFile, aSourceUrl, aReferrerInfo, !aIsPrivate);
+      aTargetFile, aSourceUrl, nullptr, /* aShouldStoreUrls */ false);
   MOZ_ASSERT(mozPromise);
 
   mozPromise->Then(

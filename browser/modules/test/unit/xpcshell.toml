@@ -30,6 +30,9 @@ run-if = [
   "os == 'win'",
 ]
 
+["test_FlaricleWindowsShellPrivacy.js"]
+run-if = ["os == 'win'"]
+
 ["test_HomePage.js"]
 
 ["test_HomePage_ignore.js"]

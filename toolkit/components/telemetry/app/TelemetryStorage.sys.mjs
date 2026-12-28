@@ -355,20 +355,6 @@ export var TelemetryStorage = {
   },
 
   /**
-   * Save an uninstall ping to disk, removing any old ones from this
-   * installation first.
-   * This is stored independently from other pings, and only read by
-   * the Windows uninstaller.
-   *
-   * WINDOWS ONLY, does nothing and resolves immediately on other platforms.
-   *
-   * @return {promise} Promise that is resolved when the ping has been saved.
-   */
-  saveUninstallPing(ping) {
-    return TelemetryStorageImpl.saveUninstallPing(ping);
-  },
-
-  /**
    * Remove all uninstall pings from this installation.
    *
    * WINDOWS ONLY, does nothing and resolves immediately on other platforms.
@@ -2004,20 +1990,6 @@ var TelemetryStorageImpl = {
         }
       }
     });
-  },
-
-  async saveUninstallPing(ping) {
-    if (AppConstants.platform != "win") {
-      return;
-    }
-
-    // Remove any old pings from this install first.
-    await this.removeUninstallPings();
-
-    let { directory: pingFile, file } = Policy.getUninstallPingPath(ping.id);
-    pingFile.append(file);
-
-    await this.savePingToFile(ping, pingFile.path, /* overwrite */ true);
   },
 
   async removeUninstallPings() {

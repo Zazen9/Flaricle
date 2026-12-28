@@ -436,19 +436,12 @@ add_task(async function test_windows_zoneInformation() {
   }
 
   const tests = [
-    {
-      expectedZoneId:
-        "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=" + httpSourceUrl + "\r\n",
-    },
+    {},
     {
       targetFile: longTargetFile,
-      expectedZoneId:
-        "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=" + httpSourceUrl + "\r\n",
     },
     {
       sourceUrl: dataSourceUrl,
-      expectedZoneId:
-        "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=about:internet\r\n",
     },
     {
       options: {
@@ -457,48 +450,28 @@ add_task(async function test_windows_zoneInformation() {
           Ci.nsIReferrerInfo.UNSAFE_URL
         ),
       },
-      expectedZoneId:
-        "[ZoneTransfer]\r\nZoneId=3\r\n" +
-        "ReferrerUrl=" +
-        TEST_REFERRER_URL +
-        "\r\n" +
-        "HostUrl=" +
-        httpSourceUrl +
-        "\r\n",
     },
     {
       options: { referrerInfo: createReferrerInfo(dataSourceUrl) },
-      expectedZoneId:
-        "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=" + httpSourceUrl + "\r\n",
     },
     {
       options: {
         referrerInfo: createReferrerInfo("http://example.com/a\rb\nc"),
       },
-      expectedZoneId:
-        "[ZoneTransfer]\r\nZoneId=3\r\n" +
-        "ReferrerUrl=http://example.com/\r\n" +
-        "HostUrl=" +
-        httpSourceUrl +
-        "\r\n",
     },
     {
       options: { isPrivate: true },
-      expectedZoneId: "[ZoneTransfer]\r\nZoneId=3\r\n",
     },
     {
       options: {
         referrerInfo: createReferrerInfo(TEST_REFERRER_URL),
         isPrivate: true,
       },
-      expectedZoneId: "[ZoneTransfer]\r\nZoneId=3\r\n",
     },
     {
       options: {
         originalUrl: "https://original.url.com",
       },
-      expectedZoneId:
-        "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://original.url.com/\r\n",
     },
   ];
   for (const test of tests) {
@@ -528,7 +501,10 @@ add_task(async function test_windows_zoneInformation() {
         path = PathUtils.toExtendedWindowsPath(path);
       }
 
-      Assert.equal(await IOUtils.readUTF8(path), test.expectedZoneId);
+      Assert.equal(
+        await IOUtils.readUTF8(path),
+        "[ZoneTransfer]\r\nZoneId=3\r\n"
+      );
     } finally {
       await IOUtils.remove(targetFile.path);
     }

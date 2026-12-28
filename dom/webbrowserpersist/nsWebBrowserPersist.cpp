@@ -2301,7 +2301,7 @@ nsresult nsWebBrowserPersist::MakeOutputStreamFromFile(
   // Mark the file as coming from the correct zone for the URL, so the Windows
   // UAC prompt shows for untrusted origins when the user opens it.
   (void)mozilla::widget::WinUtils::MaybeWriteFileZoneIdSync(
-      aFile, aSourceURI, mReferrerInfo, !mIsPrivate);
+      aFile, aSourceURI, nullptr, /* aShouldStoreUrls */ false);
 #endif
 
   rv = NS_NewBufferedOutputStream(aOutputStream, fileOutputStream.forget(),

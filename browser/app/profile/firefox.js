@@ -966,7 +966,11 @@ pref("browser.download.saveLinkAsFilenameTimeout", 4000);
 
 pref("browser.download.useDownloadDir", true);
 pref("browser.download.folderList", 1);
+#ifdef XP_WIN
+pref("browser.download.manager.addToRecentDocs", false, locked);
+#else
 pref("browser.download.manager.addToRecentDocs", true);
+#endif
 pref("browser.download.manager.resumeOnWakeDelay", 10000);
 
 // This records whether or not the panel has been shown at least once.
@@ -1842,8 +1846,8 @@ pref("browser.bookmarks.editDialog.maxRecentFolders", 7);
   pref("browser.taskbar.previews.cachetime", 5);
 
   pref("browser.taskbar.lists.enabled", true);
-  pref("browser.taskbar.lists.frequent.enabled", true);
-  pref("browser.taskbar.lists.recent.enabled", false);
+  pref("browser.taskbar.lists.frequent.enabled", false, locked);
+  pref("browser.taskbar.lists.recent.enabled", false, locked);
   pref("browser.taskbar.lists.maxListItemCount", 7);
   pref("browser.taskbar.lists.tasks.enabled", true);
   pref("browser.taskbar.lists.refreshInSeconds", 120);

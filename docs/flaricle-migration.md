@@ -40,13 +40,15 @@ New Tab's `content-src/lib/theme-picker-shown.mjs` and `web-notification-icon.mj
 
 New Tab’s `content-src/lib/screenshot-utils.mjs` maps to `screenshot-utils.ts`. Cards and Top Sites share this module for screenshot URLs. It also owns the pending image loads previously tracked in `Card.jsx`. Cards associate each completion with the screenshot that started it so a late load cannot reveal its replacement prematurely. Run the related Jest suites for shared loads, retry, object URL cleanup and screenshot replacement, then run the headless `browser_topsites_section.js` test.
 
+The New Tab tile and hover card notification selectors map from `content-src/lib/web-notification-match.mjs` to `web-notification-match.ts`. They use the content realm’s URL parser and return the Redux-owned ID array by reference. Run the `web-notification-match` Jest suite when changing origin matching or notification preferences.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
 | --- | --- | --- |
 | URL host parsing | Numeric suffix classification and complete IPv4 normalization run in Rust. | Replay URL tests and normalization benchmarks when integrating upstream changes. |
 | Startup and session restore | Candidate for the first user-visible performance improvement. | Profile startup with a restored session, then isolate the costliest deterministic computation that can run independently of DOM and extension events. |
-| Privileged UI scripts | New Tab bundles its theme-picker visibility, notification icon and screenshot helpers from TypeScript. | Profile screenshot-heavy New Tab loads. Standalone privileged module emission still needs its own packaging pilot. |
+| Privileged UI scripts | New Tab bundles its theme-picker visibility, notification matching, notification icon and screenshot helpers from TypeScript. | Profile screenshot-heavy New Tab loads. Standalone privileged module emission still needs its own packaging pilot. |
 | Site storage and sign-in | Policy documented and an embedded-provider partition baseline exists. | Extend tests to login completion and restart before integrating a short-lived grant. Check extension cookie access in the same scenarios. |
 | Media and memory | Candidates awaiting workload measurements. | Measure seek latency, dropped frames and retained memory before choosing a queue, buffer or cache to change. |
 
@@ -84,7 +86,7 @@ If the browser cannot reliably identify result delivery, use a provider-supporte
 
 ## Telemetry removal
 
-Flaricle removes browser telemetry from Mozilla and other providers. Desktop Firefox-on-Glean starts with ordinary collection disabled. Its Rust uploader discards every request, including queued deletion requests from older profiles. Legacy TelemetrySend disables scheduled, standalone and shutdown submissions. On upstream merges check the transport implementations and run the FOG preference, OHTTP, and Flaricle legacy transport tests. Continue the inventory across crash submission, uninstall reporting, attribution, experiments, sponsored content, bundled SDKs, Android, and local metric stores. A desktop transport test covers only the paths it exercises.
+Flaricle removes browser telemetry from Mozilla and other providers. Desktop Firefox-on-Glean starts with ordinary collection disabled. Its Rust uploader discards every request, including queued deletion requests from older profiles. Legacy TelemetrySend disables scheduled, standalone and shutdown submissions. On upstream merges check the transport implementations and run the FOG preference, OHTTP, and Flaricle legacy transport tests. New Tab’s cached and uncached startup paths no longer measure the first visibility timestamp or send window dimensions with a session-start action. Top Sites no longer scans the visible tiles on mount and update to report icon types, pinned counts, or search shortcut counts. Closing either Top Sites editor dispatches its local state action. The Windows uninstaller deletes legacy uninstall reports for its installation. The browser no longer creates them. Continue the inventory across crash submission, installer reporting, attribution, experiments, sponsored content, bundled SDKs, Android, and local metric stores. A desktop transport test covers only the paths it exercises.
 
 ## Default appearance
 
@@ -122,3 +124,7 @@ Set numerical release budgets after baseline repeatability is known, before eval
 | 4. Sustain the fork | Regularly merge upstream fixes, replay contract tests, audit the dependency inventory, and rerun performance comparisons. Remove the superseded implementation after the rollback window and retain its behavior fixtures. |
 
 Start validation on Linux ARM64, the current build host. Select additional OS and hardware targets before claiming release support. The first decisions that would change the pilot are which add-ons are indispensable, which hardware exhibits playback problems, and whether daily use is dominated by fresh starts or large restored sessions.
+
+## Windows host privacy
+
+Flaricle locks Windows frequent and recent site Jump Lists and download registration in Recent Documents off, including for profiles with older preferences. Static task shortcuts remain available. New downloads and saved pages carry the applicable Mark of the Web zone without source or referrer URLs. Previously saved files can retain their original metadata. These controls limit voluntary disclosure to Windows. Protecting live cookies or decrypted pages from a privileged host requires running the browser on a trusted operating system.
