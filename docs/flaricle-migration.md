@@ -84,6 +84,8 @@ The shared request and response Content-Type header parser lives in `netwerk_hel
 
 Single-parameter URL lookup now scans borrowed query fields in Rust and decodes the value of the first matching name. Bulk parsing and the callback API share the field scanner. The native `ExtractFirstDecodedURLParam` regression covers duplicate keys, decoding, bare flags, empty names and missing values.
 
+HTTP token validation, header value validation and case-insensitive token lookup now share a Rust module in `netwerk_helper`. The C++ entry points retain their signatures. Lookup returns a pointer into the original header. The native `HttpFields` tests cover byte classification, custom separators and empty tokens.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

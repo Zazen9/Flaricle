@@ -153,6 +153,33 @@ TEST(TestHttpResponseHead, atoms)
   ASSERT_EQ(atom2.get(), header1.get());
 }
 
+TEST(HttpFields, TokenAndValueByteRanges)
+{
+  const auto separators = "()<>@,;:\\\"/[]?={} "_ns;
+  EXPECT_FALSE(nsHttp::IsValidToken(""_ns));
+  EXPECT_TRUE(nsHttp::IsReasonableHeaderValue(""_ns));
+  for (unsigned byte = 0; byte <= 255; ++byte) {
+    nsAutoCString field("x");
+    field.Append(static_cast<char>(byte));
+    field.Append('z');
+    bool validToken = byte > 32 && byte < 127 &&
+                      separators.FindChar(static_cast<char>(byte)) == kNotFound;
+    EXPECT_EQ(nsHttp::IsValidToken(field), validToken) << byte;
+    EXPECT_EQ(nsHttp::IsReasonableHeaderValue(field),
+              byte != 0 && byte != '\r' && byte != '\n') << byte;
+  }
+}
+
+TEST(HttpFields, FindDelimitedToken)
+{
+  const char input[] = "tooFAST,Fastest;fAsT";
+  EXPECT_EQ(nsHttp::FindToken(input, "FAST", ",;"), input + 16);
+  EXPECT_EQ(nsHttp::FindToken(input, "FAST", ","), nullptr);
+  EXPECT_EQ(nsHttp::FindToken(nullptr, "a", ","), nullptr);
+  const char emptyField[] = "a,,b";
+  EXPECT_EQ(nsHttp::FindToken(emptyField, "", ","), emptyField + 2);
+}
+
 TEST(ContentTypeParsing, CommentHandling1)
 {
   bool dummy;

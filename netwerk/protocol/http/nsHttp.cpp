@@ -18,6 +18,7 @@
 #include "mozilla/OriginAttributes.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/StaticPrefs_network.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsCRT.h"
 #include "nsContentUtils.h"
 #include "nsHttpHandler.h"
@@ -147,36 +148,10 @@ nsHttpAtom ResolveAtom(const nsACString& str) {
 //   SP             = <US-ASCII SP, space (32)>
 //   HT             = <US-ASCII HT, horizontal-tab (9)>
 //
-static const char kValidTokenMap[128] = {
-    0, 0, 0, 0, 0, 0, 0, 0,  //   0
-    0, 0, 0, 0, 0, 0, 0, 0,  //   8
-    0, 0, 0, 0, 0, 0, 0, 0,  //  16
-    0, 0, 0, 0, 0, 0, 0, 0,  //  24
-
-    0, 1, 0, 1, 1, 1, 1, 1,  //  32
-    0, 0, 1, 1, 0, 1, 1, 0,  //  40
-    1, 1, 1, 1, 1, 1, 1, 1,  //  48
-    1, 1, 0, 0, 0, 0, 0, 0,  //  56
-
-    0, 1, 1, 1, 1, 1, 1, 1,  //  64
-    1, 1, 1, 1, 1, 1, 1, 1,  //  72
-    1, 1, 1, 1, 1, 1, 1, 1,  //  80
-    1, 1, 1, 0, 0, 0, 1, 1,  //  88
-
-    1, 1, 1, 1, 1, 1, 1, 1,  //  96
-    1, 1, 1, 1, 1, 1, 1, 1,  // 104
-    1, 1, 1, 1, 1, 1, 1, 1,  // 112
-    1, 1, 1, 0, 1, 0, 1, 0   // 120
-};
 bool IsValidToken(const char* start, const char* end) {
-  if (start == end) return false;
-
-  for (; start != end; ++start) {
-    const unsigned char idx = *start;
-    if (idx > 127 || !kValidTokenMap[idx]) return false;
-  }
-
-  return true;
+  return start != end &&
+         rust_net_is_http_token(reinterpret_cast<const uint8_t*>(start),
+                                end - start);
 }
 
 const char* GetProtocolVersion(HttpVersion pv) {
@@ -215,34 +190,11 @@ bool IsReasonableHeaderValue(const nsACString& s) {
   // they are quoted.  However, this can lead to problems if servers do not
   // interpret quoted strings properly.  Disallowing CR and LF here seems
   // reasonable and keeps things simple.  We also disallow a null byte.
-  const nsACString::char_type* end = s.EndReading();
-  for (const nsACString::char_type* i = s.BeginReading(); i != end; ++i) {
-    if (*i == '\r' || *i == '\n' || *i == '\0') {
-      return false;
-    }
-  }
-  return true;
+  return rust_net_is_reasonable_header_value(&s);
 }
 
 const char* FindToken(const char* input, const char* token, const char* seps) {
-  if (!input) return nullptr;
-
-  int inputLen = strlen(input);
-  int tokenLen = strlen(token);
-
-  if (inputLen < tokenLen) return nullptr;
-
-  const char* inputTop = input;
-  const char* inputEnd = input + inputLen - tokenLen;
-  for (; input <= inputEnd; ++input) {
-    if (nsCRT::strncasecmp(input, token, tokenLen) == 0) {
-      if (input > inputTop && !strchr(seps, *(input - 1))) continue;
-      if (input < inputEnd && !strchr(seps, *(input + tokenLen))) continue;
-      return input;
-    }
-  }
-
-  return nullptr;
+  return rust_net_find_http_token(input, token, seps);
 }
 
 bool ParseInt64(const char* input, const char** next, int64_t* r) {
