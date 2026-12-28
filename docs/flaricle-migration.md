@@ -226,6 +226,8 @@ If the browser cannot reliably identify result delivery, use a provider-supporte
 
 ## Telemetry removal
 
+Successful transactions no longer inspect the peer address to count IPv4 and IPv6 usage by HTTP version. The dual-stack and HTTP/2 server tests still exercise real requests.
+
 HTTP channels no longer classify requests for traffic telemetry by private browsing, principal, third-party status, service class or tracker category. The transaction and TCP/UDP connection paths no longer collect category lists, counts or byte totals for the removed metrics. The transaction transfer size remains available for its functional callers.
 
 HTTP transactions no longer allocate an ECH retry counter map or record the four ECH retry distributions and the transaction outcome retry distribution. The functional restart count still limits request attempts.

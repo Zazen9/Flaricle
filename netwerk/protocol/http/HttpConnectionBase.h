@@ -198,7 +198,6 @@ class HttpConnectionBase : public nsSupportsWeakReference {
   }
 
   void RecordConnectionCloseTelemetry(nsresult aReason);
-  void RecordConnectionAddressType();
 
   bool IsProxyConnectInProgress() { return mState == SETTING_UP_TUNNEL; }
 
@@ -265,7 +264,6 @@ class HttpConnectionBase : public nsSupportsWeakReference {
 
   ConnectionCloseReason mCloseReason = ConnectionCloseReason::UNSET;
 
-  bool mAddressTypeReported{false};
 
   bool mIsRacing{false};
 

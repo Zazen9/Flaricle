@@ -1893,14 +1893,6 @@ void nsHttpTransaction::Close(nsresult reason) {
       relConn = false;
     }
 
-    // Use mOrigConnInfo as an indicator that this transaction is completed
-    // successfully with an HTTPSSVC record.
-    if (mConnection) {
-      RefPtr<HttpConnectionBase> conn = mConnection->HttpConnection();
-      if (conn) {
-        conn->RecordConnectionAddressType();
-      }
-    }
   }
 
   // mTimings.responseEnd is normally recorded based on the end of a

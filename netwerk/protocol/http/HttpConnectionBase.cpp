@@ -17,14 +17,12 @@
 
 #include "ConnectionEntry.h"
 #include "HttpConnectionBase.h"
-#include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
 #include "nsHttpHandler.h"
 #include "nsHttpTransaction.h"
 #include "nsIClassOfService.h"
 #include "nsIOService.h"
 #include "nsISocketTransport.h"
 #include "nsITLSSocketControl.h"
-#include "xpcpublic.h"
 
 namespace mozilla {
 namespace net {
@@ -114,35 +112,6 @@ void HttpConnectionBase::ChangeConnectionState(ConnectionState aState) {
 
 void HttpConnectionBase::RecordConnectionCloseTelemetry(nsresult aReason) {
   SetCloseReason(ToCloseReason(aReason));
-}
-
-void HttpConnectionBase::RecordConnectionAddressType() {
-  if (mAddressTypeReported) {
-    return;
-  }
-
-  NetAddr addr;
-  GetPeerAddr(&addr);
-  // We allow recording this metric in the test environment.
-  if (addr.GetIpAddressSpace() != nsILoadInfo::IPAddressSpace::Public &&
-      !xpc::AreNonLocalConnectionsDisabled()) {
-    return;
-  }
-
-  if (mConnInfo->UsingProxy()) {
-    return;
-  }
-
-  nsAutoCString key(HttpVersionToTelemetryLabel(Version()));
-
-  if (addr.IsIPAddrV4()) {
-    key.Append("_ipv4");
-  } else {
-    key.Append("_ipv6");
-  }
-
-  mozilla::glean::networking::connection_address_type.Get(key).Add(1);
-  mAddressTypeReported = true;
 }
 
 void HttpConnectionBase::ChangeState(HttpConnectionState newState) {

@@ -5,6 +5,7 @@
 "use strict";
 
 add_task(function traffic_category_metrics_are_absent() {
+  Assert.equal(Glean.networking.connectionAddressType, undefined);
   Assert.equal(Glean.http.trafficAnalysis, undefined);
   Assert.equal(Glean.networking.dataTransferredV3Kb, undefined);
   Assert.equal(
