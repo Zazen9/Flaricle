@@ -262,6 +262,26 @@ pub fn is_valid_ipv6_addr(addr: &[u8]) -> bool {
     double_colon && blocks < 8 || !double_colon && blocks == 8
 }
 
+fn parse_ipv4_digits<const RADIX: u32>(digits: &[u8]) -> Option<u32> {
+    digits.iter().try_fold(0u32, |value, &byte| {
+        let digit = char::from(byte).to_digit(RADIX)?;
+        value.checked_mul(RADIX)?.checked_add(digit)
+    })
+}
+
+/// Returns the unsigned component value, or -1 for an invalid or overflowing component.
+/// The URL parser treats an empty digit sequence after a radix prefix as zero.
+#[no_mangle]
+pub extern "C" fn rust_net_parse_ipv4_number(input: &nsACString, base: i32) -> i64 {
+    let value = match (base, &input[..]) {
+        (10, digits) => parse_ipv4_digits::<10>(digits),
+        (8, [b'0', digits @ ..]) => parse_ipv4_digits::<8>(digits),
+        (16, [b'0', b'x' | b'X', digits @ ..]) => parse_ipv4_digits::<16>(digits),
+        _ => None,
+    };
+    value.map_or(-1, i64::from)
+}
+
 /// Implements the URL Standard's [ends in a number](https://url.spec.whatwg.org/#ends-in-a-number-checker)
 /// check. A decimal label such as `09` selects IPv4 parsing even if parsing later fails.
 #[no_mangle]

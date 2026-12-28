@@ -625,6 +625,28 @@ TEST(TestStandardURL, ParseIPv4Num)
                                                       10, number, 0xffffffffu));
 }
 
+TEST(TestStandardURL, IPv4NumberBounds)
+{
+  using mozilla::net::IPv4Parser::ParseIPv4Number;
+  uint32_t number = 1;
+  ASSERT_EQ(NS_OK, ParseIPv4Number("0X"_ns, 16, number, 0));
+  EXPECT_EQ(0u, number);
+  ASSERT_EQ(NS_OK, ParseIPv4Number("037777777777"_ns, 8, number, UINT32_MAX));
+  EXPECT_EQ(UINT32_MAX, number);
+  EXPECT_EQ(NS_ERROR_FAILURE,
+            ParseIPv4Number("040000000000"_ns, 8, number, UINT32_MAX));
+  EXPECT_EQ(0u, number);
+  ASSERT_EQ(NS_OK, ParseIPv4Number("0xFf"_ns, 16, number, 255));
+  EXPECT_EQ(255u, number);
+  EXPECT_EQ(NS_ERROR_FAILURE, ParseIPv4Number("0x100"_ns, 16, number, 255));
+  EXPECT_EQ(0u, number);
+  ASSERT_EQ(NS_OK, ParseIPv4Number("4294967295"_ns, 10, number, UINT32_MAX));
+  EXPECT_EQ(UINT32_MAX, number);
+  EXPECT_EQ(NS_ERROR_FAILURE,
+            ParseIPv4Number("0x100000000"_ns, 16, number, UINT32_MAX));
+  EXPECT_EQ(0u, number);
+}
+
 TEST(TestStandardURL, CoalescePath)
 {
   auto testCoalescing = [](const char* input, const char* expected,

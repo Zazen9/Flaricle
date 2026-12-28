@@ -15,83 +15,24 @@ bool EndsInANumber(const nsCString& input) {
 
 nsresult ParseIPv4Number10(const nsACString& input, uint32_t& number,
                            uint32_t maxNumber) {
-  uint64_t value = 0;
-  const char* current = input.BeginReading();
-  const char* end = input.EndReading();
-  for (; current < end; ++current) {
-    char c = *current;
-    MOZ_ASSERT(c >= '0' && c <= '9');
-    value *= 10;
-    value += c - '0';
-    // Any IPv4 number must fit in 32 bits. Bail out as soon as we exceed
-    // that to avoid silently wrapping the uint64_t accumulator.
-    if (value > 0xffffffffu) {
-      number = 0;
-      return NS_ERROR_FAILURE;
-    }
-  }
-  if (value <= maxNumber) {
-    number = value;
-    return NS_OK;
-  }
-
-  // The error case
-  number = 0;
-  return NS_ERROR_FAILURE;
+  return ParseIPv4Number(input, 10, number, maxNumber);
 }
 
 nsresult ParseIPv4Number(const nsACString& input, int32_t base,
                          uint32_t& number, uint32_t maxNumber) {
-  // Accumulate in the 64-bit value
-  uint64_t value = 0;
-  const char* current = input.BeginReading();
-  const char* end = input.EndReading();
-  switch (base) {
-    case 16:
-      ++current;
-      [[fallthrough]];
-    case 8:
-      ++current;
-      break;
-    case 10:
-    default:
-      break;
+  int64_t value = rust_net_parse_ipv4_number(&input, base);
+  if (value < 0 || value > maxNumber) {
+    number = 0;
+    return NS_ERROR_FAILURE;
   }
-  for (; current < end; ++current) {
-    value *= base;
-    char c = *current;
-    MOZ_ASSERT((base == 10 && IsAsciiDigit(c)) ||
-               (base == 8 && c >= '0' && c <= '7') ||
-               (base == 16 && IsAsciiHexDigit(c)));
-    if (IsAsciiDigit(c)) {
-      value += c - '0';
-    } else if (c >= 'a' && c <= 'f') {
-      value += c - 'a' + 10;
-    } else if (c >= 'A' && c <= 'F') {
-      value += c - 'A' + 10;
-    }
-    // Any IPv4 number must fit in 32 bits. Bail out as soon as we exceed
-    // that to avoid silently wrapping the uint64_t accumulator.
-    if (value > 0xffffffffu) {
-      number = 0;
-      return NS_ERROR_FAILURE;
-    }
-  }
-
-  if (value <= maxNumber) {
-    number = value;
-    return NS_OK;
-  }
-
-  // The error case
-  number = 0;
-  return NS_ERROR_FAILURE;
+  number = static_cast<uint32_t>(value);
+  return NS_OK;
 }
 
 // IPv4 parser spec: https://url.spec.whatwg.org/#concept-ipv4-parser
 nsresult NormalizeIPv4(const nsACString& host, nsCString& result) {
   int32_t bases[4] = {10, 10, 10, 10};
-  bool onlyBase10 = true;  // Track this as a special case
+  bool onlyBase10;
   int32_t dotIndex[3];     // The positions of the dots in the string
 
   // Use "length" rather than host.Length() after call to
@@ -119,13 +60,8 @@ nsresult NormalizeIPv4(const nsACString& host, nsCString& result) {
   int32_t start = (dotCount > 0 ? dotIndex[dotCount - 1] + 1 : 0);
 
   // parse the last part first
-  nsresult res;
-  // Doing a special case for all items being base 10 gives ~35% speedup
-  res = (onlyBase10
-             ? ParseIPv4Number10(Substring(host, start, length - start), ipv4,
-                                 upperBounds[dotCount])
-             : ParseIPv4Number(Substring(host, start, length - start),
-                               bases[dotCount], ipv4, upperBounds[dotCount]));
+  nsresult res = ParseIPv4Number(Substring(host, start, length - start),
+                                 bases[dotCount], ipv4, upperBounds[dotCount]);
   if (NS_FAILED(res)) {
     return NS_ERROR_FAILURE;
   }
@@ -136,11 +72,8 @@ nsresult NormalizeIPv4(const nsACString& host, nsCString& result) {
     uint32_t number;
     start = lastUsed + 1;
     lastUsed = dotIndex[i];
-    res =
-        (onlyBase10 ? ParseIPv4Number10(
-                          Substring(host, start, lastUsed - start), number, 255)
-                    : ParseIPv4Number(Substring(host, start, lastUsed - start),
-                                      bases[i], number, 255));
+    res = ParseIPv4Number(Substring(host, start, lastUsed - start), bases[i],
+                          number, 255);
     if (NS_FAILED(res)) {
       return NS_ERROR_FAILURE;
     }
