@@ -8,8 +8,6 @@
 #include <errno.h>
 #include <string.h>
 
-#include <functional>
-
 #include "CacheControlParser.h"
 #include "HttpLog.h"
 #include "PLDHashTable.h"
@@ -19,7 +17,6 @@
 #include "mozilla/Preferences.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/net/rust_helper.h"
-#include "nsCRT.h"
 #include "nsContentUtils.h"
 #include "nsHttpHandler.h"
 #include "nsHttpRequestHead.h"
@@ -535,13 +532,6 @@ void EnsureBuffer(UniquePtr<uint8_t[]>& buf, uint32_t newSize,
   localEnsureBuffer<uint8_t>(buf, newSize, preserve, objSize);
 }
 
-static bool IsTokenSymbol(signed char chr) {
-  return !(chr < 33 || chr == 127 || chr == '(' || chr == ')' || chr == '<' ||
-           chr == '>' || chr == '@' || chr == ',' || chr == ';' || chr == ':' ||
-           chr == '"' || chr == '/' || chr == '[' || chr == ']' || chr == '?' ||
-           chr == '=' || chr == '{' || chr == '}' || chr == '\\');
-}
-
 ParsedHeaderPair::ParsedHeaderPair(const char* name, int32_t nameLen,
                                    const char* val, int32_t valLen,
                                    bool isQuotedValue)
@@ -553,7 +543,8 @@ ParsedHeaderPair::ParsedHeaderPair(const char* name, int32_t nameLen,
   }
   if (valLen > 0) {
     if (mIsQuotedValue) {
-      RemoveQuotedStringEscapes(val, valLen);
+      const nsDependentCSubstring raw(val, valLen);
+      rust_net_unquote_http_value(&raw, &mUnquotedValue);
       mValue.Rebind(mUnquotedValue.BeginWriting(), mUnquotedValue.Length());
     } else {
       mValue.Rebind(val, val + valLen);
@@ -561,193 +552,37 @@ ParsedHeaderPair::ParsedHeaderPair(const char* name, int32_t nameLen,
   }
 }
 
-void ParsedHeaderPair::RemoveQuotedStringEscapes(const char* val,
-                                                 int32_t valLen) {
-  mUnquotedValue.Truncate();
-  const char* c = val;
-  for (int32_t i = 0; i < valLen; ++i) {
-    if (c[i] == '\\' && c[i + 1]) {
-      ++i;
-    }
-    mUnquotedValue.Append(c[i]);
-  }
-}
-
-static void Tokenize(
-    const char* input, uint32_t inputLen, const char token,
-    const std::function<void(const char*, uint32_t)>& consumer) {
-  auto trimWhitespace = [](const char* in, uint32_t inLen, const char** out,
-                           uint32_t* outLen) {
-    *out = in;
-    *outLen = inLen;
-    if (inLen == 0) {
-      return;
-    }
-
-    // Trim leading space
-    while (nsCRT::IsAsciiSpace(**out)) {
-      (*out)++;
-      --(*outLen);
-    }
-
-    // Trim tailing space
-    for (const char* i = *out + *outLen - 1; i >= *out; --i) {
-      if (!nsCRT::IsAsciiSpace(*i)) {
-        break;
-      }
-      --(*outLen);
-    }
-  };
-
-  const char* first = input;
-  bool inQuote = false;
-  const char* result = nullptr;
-  uint32_t resultLen = 0;
-  for (uint32_t index = 0; index < inputLen; ++index) {
-    if (inQuote && input[index] == '\\' && input[index + 1]) {
-      index++;
-      continue;
-    }
-    if (input[index] == '"') {
-      inQuote = !inQuote;
-      continue;
-    }
-    if (inQuote) {
-      continue;
-    }
-    if (input[index] == token) {
-      trimWhitespace(first, (input + index) - first, &result, &resultLen);
-      consumer(result, resultLen);
-      first = input + index + 1;
-    }
-  }
-
-  trimWhitespace(first, (input + inputLen) - first, &result, &resultLen);
-  consumer(result, resultLen);
-}
-
 ParsedHeaderValueList::ParsedHeaderValueList(const char* t, uint32_t len,
                                              bool allowInvalidValue) {
   if (!len) {
     return;
   }
-
-  ParsedHeaderValueList* self = this;
-  auto consumer = [=](const char* output, uint32_t outputLength) {
-    self->ParseNameAndValue(output, allowInvalidValue);
-  };
-
-  Tokenize(t, len, ';', consumer);
-}
-
-void ParsedHeaderValueList::ParseNameAndValue(const char* input,
-                                              bool allowInvalidValue) {
-  const char* nameStart = input;
-  const char* nameEnd = nullptr;
-  const char* valueStart = input;
-  const char* valueEnd = nullptr;
-  bool isQuotedString = false;
-  bool invalidValue = false;
-
-  for (; *input && *input != ';' && *input != ',' &&
-         !nsCRT::IsAsciiSpace(*input) && *input != '=';
-       input++) {
-    ;
-  }
-
-  nameEnd = input;
-
-  if (!(nameEnd - nameStart)) {
-    return;
-  }
-
-  // Check whether param name is a valid token.
-  for (const char* c = nameStart; c < nameEnd; c++) {
-    if (!IsTokenSymbol(*c)) {
-      nameEnd = c;
-      break;
+  const nsDependentCSubstring list(t, len);
+  uint32_t start = 0;
+  while (start < len) {
+    auto param = rust_net_http_parameter(&list, start, allowInvalidValue);
+    if (param.name_length) {
+      mValues.EmplaceBack(t + param.name_start, param.name_length,
+                          t + param.value_start, param.value_length,
+                          param.quoted);
     }
+    start = param.end + 1;
   }
-
-  if (!(nameEnd - nameStart)) {
-    return;
-  }
-
-  while (nsCRT::IsAsciiSpace(*input)) {
-    ++input;
-  }
-
-  if (!*input || *input++ != '=') {
-    mValues.AppendElement(
-        ParsedHeaderPair(nameStart, nameEnd - nameStart, nullptr, 0, false));
-    return;
-  }
-
-  while (nsCRT::IsAsciiSpace(*input)) {
-    ++input;
-  }
-
-  if (*input != '"') {
-    // The value is a token, not a quoted string.
-    valueStart = input;
-    for (valueEnd = input; *valueEnd && !nsCRT::IsAsciiSpace(*valueEnd) &&
-                           *valueEnd != ';' && *valueEnd != ',';
-         valueEnd++) {
-      ;
-    }
-    if (!allowInvalidValue) {
-      for (const char* c = valueStart; c < valueEnd; c++) {
-        if (!IsTokenSymbol(*c)) {
-          valueEnd = c;
-          break;
-        }
-      }
-    }
-  } else {
-    bool foundQuotedEnd = false;
-    isQuotedString = true;
-
-    ++input;
-    valueStart = input;
-    for (valueEnd = input; *valueEnd; ++valueEnd) {
-      if (*valueEnd == '\\' && *(valueEnd + 1)) {
-        ++valueEnd;
-      } else if (*valueEnd == '"') {
-        foundQuotedEnd = true;
-        break;
-      }
-    }
-    if (!foundQuotedEnd) {
-      invalidValue = true;
-    }
-
-    input = valueEnd;
-    // *valueEnd != null means that *valueEnd is quote character.
-    if (*valueEnd) {
-      input++;
-    }
-  }
-
-  if (invalidValue) {
-    valueEnd = valueStart;
-  }
-
-  mValues.AppendElement(ParsedHeaderPair(nameStart, nameEnd - nameStart,
-                                         valueStart, valueEnd - valueStart,
-                                         isQuotedString));
 }
 
 ParsedHeaderValueListList::ParsedHeaderValueListList(
     const nsCString& fullHeader, bool allowInvalidValue)
     : mFull(fullHeader) {
-  auto& values = mValues;
-  auto consumer = [&values, allowInvalidValue](const char* output,
-                                               uint32_t outputLength) {
-    values.AppendElement(
-        ParsedHeaderValueList(output, outputLength, allowInvalidValue));
-  };
-
-  Tokenize(mFull.BeginReading(), mFull.Length(), ',', consumer);
+  uint32_t start = 0;
+  while (true) {
+    const uint32_t end = rust_net_http_list_end(&mFull, start);
+    mValues.EmplaceBack(mFull.BeginReading() + start, end - start,
+                        allowInvalidValue);
+    if (end == mFull.Length()) {
+      break;
+    }
+    start = end + 1;
+  }
 }
 
 Maybe<nsCString> CallingScriptLocationString() {

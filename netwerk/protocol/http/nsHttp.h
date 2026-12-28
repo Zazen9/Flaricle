@@ -449,17 +449,12 @@ class ParsedHeaderPair {
  private:
   nsCString mUnquotedValue;
   bool mIsQuotedValue;
-
-  void RemoveQuotedStringEscapes(const char* val, int32_t valLen);
 };
 
 class ParsedHeaderValueList {
  public:
   ParsedHeaderValueList(const char* t, uint32_t len, bool allowInvalidValue);
   nsTArray<ParsedHeaderPair> mValues;
-
- private:
-  void ParseNameAndValue(const char* input, bool allowInvalidValue);
 };
 
 class ParsedHeaderValueListList {

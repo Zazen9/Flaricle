@@ -170,6 +170,37 @@ TEST(HttpFields, TokenAndValueByteRanges)
   }
 }
 
+TEST(HttpFields, ParameterLists)
+{
+  const nsCString header(" , h3=\":443\"; p=\"a\\\",;b\"; ma=42, id=a:b, ");
+  ParsedHeaderValueListList strict(header, false);
+  ASSERT_EQ(strict.mValues.Length(), 4u);
+  EXPECT_TRUE(strict.mValues[0].mValues.IsEmpty());
+  EXPECT_TRUE(strict.mValues[3].mValues.IsEmpty());
+  const auto& first = strict.mValues[1].mValues;
+  ASSERT_EQ(first.Length(), 3u);
+  EXPECT_EQ(first[0].mName, "h3"_ns);
+  EXPECT_EQ(first[0].mValue, ":443"_ns);
+  EXPECT_EQ(first[1].mValue, "a\",;b"_ns);
+  EXPECT_EQ(first[2].mValue, "42"_ns);
+  ASSERT_EQ(strict.mValues[2].mValues.Length(), 1u);
+  EXPECT_EQ(strict.mValues[2].mValues[0].mValue, "a"_ns);
+  ParsedHeaderValueListList permissive(header, true);
+  ASSERT_EQ(permissive.mValues.Length(), 4u);
+  ASSERT_EQ(permissive.mValues[2].mValues.Length(), 1u);
+  EXPECT_EQ(permissive.mValues[2].mValues[0].mValue, "a:b"_ns);
+}
+
+TEST(HttpFields, BoundedParameterList)
+{
+  const char bytes[] = {'x', '=', 'v', ';', 'y', '=', '"', 'z', '"'};
+  ParsedHeaderValueList list(bytes, 8, false);
+  ASSERT_EQ(list.mValues.Length(), 2u);
+  EXPECT_EQ(list.mValues[0].mValue, "v"_ns);
+  EXPECT_EQ(list.mValues[1].mName, "y"_ns);
+  EXPECT_TRUE(list.mValues[1].mValue.IsEmpty());
+}
+
 TEST(HttpFields, FindDelimitedToken)
 {
   const char input[] = "tooFAST,Fastest;fAsT";

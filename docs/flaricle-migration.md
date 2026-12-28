@@ -86,6 +86,8 @@ Single-parameter URL lookup now scans borrowed query fields in Rust and decodes 
 
 HTTP token validation, header value validation and case-insensitive token lookup now share a Rust module in `netwerk_helper`. The C++ entry points retain their signatures. Lookup returns a pointer into the original header. The native `HttpFields` tests cover byte classification, custom separators and empty tokens.
 
+Alt-Svc and Server-Timing parameter lists now use Rust for quote-aware list boundaries, parameter names, values and unescaping. Gecko owns the header and exposes the parsed pairs through its existing API. Alt-Svc retains permissive unquoted values and Server-Timing uses token validation. The native `HttpFields.ParameterLists` and `HttpFields.BoundedParameterList` tests exercise the boundary.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

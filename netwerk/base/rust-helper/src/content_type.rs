@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+use crate::http_fields::{assign_unquoted, field_end, quoted_end};
 use nsstring::nsACString;
 
 #[repr(C)]
@@ -24,31 +25,6 @@ fn token(bytes: &[u8]) -> &[u8] {
     &bytes[..end.unwrap_or(bytes.len())]
 }
 
-fn quote_end(bytes: &[u8], mut pos: usize) -> usize {
-    while pos < bytes.len() {
-        match bytes[pos] {
-            b'"' => return pos,
-            b'\\' if pos + 1 < bytes.len() => pos += 2,
-            _ => pos += 1,
-        }
-    }
-    pos
-}
-
-fn delimiter(bytes: &[u8], mut pos: usize, separator: u8) -> usize {
-    while pos < bytes.len() {
-        match bytes[pos] {
-            b if b == separator => return pos,
-            b'"' => pos = quote_end(bytes, pos + 1),
-            _ => {}
-        }
-        if pos < bytes.len() {
-            pos += 1;
-        }
-    }
-    pos
-}
-
 struct Charset<'a> {
     bytes: &'a [u8],
     quoted: bool,
@@ -59,7 +35,7 @@ impl<'a> Charset<'a> {
         let value = trim_lws(value);
         if let Some(body) = value.strip_prefix(b"\"") {
             Self {
-                bytes: &body[..quote_end(body, 0)],
+                bytes: &body[..quoted_end(body, 0)],
                 quoted: true,
             }
         } else {
@@ -71,23 +47,11 @@ impl<'a> Charset<'a> {
     }
 
     fn write(&self, out: &mut nsACString) {
-        out.assign(self.bytes);
-        if !self.quoted || !self.bytes.contains(&b'\\') {
-            return;
+        if self.quoted {
+            assign_unquoted(self.bytes, out);
+        } else {
+            out.assign(self.bytes);
         }
-        let bytes = out.to_mut();
-        let mut read = 0;
-        let mut written = 0;
-        while read < bytes.len() {
-            if bytes[read] == b'\\' && read + 1 < bytes.len() {
-                read += 1;
-            }
-            bytes[written] = bytes[read];
-            written += 1;
-            read += 1;
-        }
-        // Every retained byte is initialized and written is at most the original length.
-        unsafe { out.set_length(written as u32) };
     }
 }
 
@@ -113,7 +77,7 @@ fn parse<'a>(header: &'a [u8], initial_type: &[u8], strict: bool) -> Parsed<'a> 
     };
     let mut offset = 0;
     while offset < header.len() {
-        let end = delimiter(header, offset, b',');
+        let end = field_end(header, offset, b',');
         if strict && end != header.len() {
             return parsed;
         }
@@ -130,7 +94,7 @@ fn parse<'a>(header: &'a [u8], initial_type: &[u8], strict: bool) -> Parsed<'a> 
         // Strict parsing historically counts the bare token from offset zero.
         let mut consumed = name.len();
         while let Some(start) = param {
-            let end = delimiter(media, start + 1, b';');
+            let end = field_end(media, start + 1, b';');
             let field = trim_lws(&media[start + 1..end]);
             if let Some((key, value)) = field.split_at_checked(8) {
                 if key.eq_ignore_ascii_case(b"charset=") {

@@ -9,15 +9,11 @@ use std::ffi::{c_char, CStr};
 #[no_mangle]
 pub unsafe extern "C" fn rust_net_is_http_token(start: *const u8, length: usize) -> bool {
     let bytes = unsafe { std::slice::from_raw_parts(start, length) };
-    !bytes.is_empty()
-        && bytes.iter().all(|&b| {
-            b.is_ascii_alphanumeric()
-                || matches!(
-                    b,
-                    b'!' | b'#'
-                        ..=b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~'
-                )
-        })
+    !bytes.is_empty() && bytes.iter().copied().all(token_symbol)
+}
+
+fn token_symbol(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
 }
 
 #[no_mangle]
@@ -51,4 +47,133 @@ pub unsafe extern "C" fn rust_net_find_http_token(
         Some(start) => unsafe { input.add(start) },
         None => std::ptr::null(),
     }
+}
+
+pub(crate) fn quoted_end(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => break,
+            b'\\' if i + 1 < bytes.len() => i += 2,
+            _ => i += 1,
+        }
+    }
+    i
+}
+
+pub(crate) fn field_end(bytes: &[u8], mut i: usize, separator: u8) -> usize {
+    while i < bytes.len() {
+        match bytes[i] {
+            b if b == separator => break,
+            b'"' => i = quoted_end(bytes, i + 1),
+            _ => {}
+        }
+        if i < bytes.len() {
+            i += 1;
+        }
+    }
+    i
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_http_list_end(header: &nsACString, start: u32) -> u32 {
+    field_end(header, start as usize, b',') as u32
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct HttpParameter {
+    end: u32,
+    name_start: u32,
+    name_length: u32,
+    value_start: u32,
+    value_length: u32,
+    quoted: bool,
+}
+
+fn space(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | b'\r')
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_http_parameter(
+    list: &nsACString,
+    start: u32,
+    permissive: bool,
+) -> HttpParameter {
+    let end = field_end(list, start as usize, b';');
+    let mut result = HttpParameter {
+        end: end as u32,
+        ..HttpParameter::default()
+    };
+    let field = &list[start as usize..end];
+    let field = &field[..field.iter().position(|&b| b == 0).unwrap_or(field.len())];
+    let mut i = 0;
+    while i < field.len() && space(field[i]) {
+        i += 1;
+    }
+    let name = i;
+    while i < field.len() && !space(field[i]) && !matches!(field[i], b',' | b';' | b'=') {
+        i += 1;
+    }
+    let name_length = field[name..i]
+        .iter()
+        .take_while(|&&b| token_symbol(b))
+        .count();
+    if name_length == 0 {
+        return result;
+    }
+    result.name_start = start + name as u32;
+    result.name_length = name_length as u32;
+    while i < field.len() && space(field[i]) {
+        i += 1;
+    }
+    if field.get(i) != Some(&b'=') {
+        return result;
+    }
+    i += 1;
+    while i < field.len() && space(field[i]) {
+        i += 1;
+    }
+    if field.get(i) == Some(&b'"') {
+        i += 1;
+        result.quoted = true;
+        let close = quoted_end(field, i);
+        if close < field.len() {
+            result.value_length = (close - i) as u32;
+        }
+    } else {
+        result.value_length = field[i..]
+            .iter()
+            .take_while(|&&b| {
+                !space(b) && !matches!(b, b',' | b';') && (permissive || token_symbol(b))
+            })
+            .count() as u32;
+    }
+    result.value_start = start + i as u32;
+    result
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_unquote_http_value(input: &nsACString, out: &mut nsACString) {
+    assign_unquoted(input, out);
+}
+
+pub(crate) fn assign_unquoted(input: &[u8], out: &mut nsACString) {
+    out.assign(input);
+    if !input.contains(&b'\\') {
+        return;
+    }
+    let bytes = out.to_mut();
+    let mut read = 0;
+    let mut written = 0;
+    while read < bytes.len() {
+        if bytes[read] == b'\\' && read + 1 < bytes.len() {
+            read += 1;
+        }
+        bytes[written] = bytes[read];
+        written += 1;
+        read += 1;
+    }
+    // Every retained byte is initialized and written is at most the original length.
+    unsafe { out.set_length(written as u32) };
 }
