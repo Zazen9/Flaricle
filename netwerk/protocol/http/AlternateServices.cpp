@@ -15,6 +15,7 @@
 #include "mozilla/TimeStamp.h"
 #include "mozilla/dom/PContent.h"
 #include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsEscape.h"
 #include "nsHttpConnectionInfo.h"
 #include "nsHttpHandler.h"
@@ -144,62 +145,22 @@ void AltSvcMapping::ProcessHeader(
   }
 
   LOG(("Alt-Svc Response Header %s\n", buf.get()));
-  ParsedHeaderValueListList parsedAltSvc(buf);
 
   nsTArray<RefPtr<AltSvcMapping>> h3Mappings;
   nsTArray<RefPtr<AltSvcMapping>> otherMappings;
-  for (uint32_t index = 0; index < parsedAltSvc.mValues.Length(); ++index) {
-    uint32_t maxage = 86400;  // default
-    nsAutoCString hostname;
-    nsAutoCString npnToken;
-    int32_t portno = originPort;
-    bool clearEntry = false;
-    bool invalidPort = false;
-    SupportedAlpnRank alpnRank = SupportedAlpnRank::NOT_SUPPORTED;
-
-    for (uint32_t pairIndex = 0;
-         pairIndex < parsedAltSvc.mValues[index].mValues.Length();
-         ++pairIndex) {
-      nsDependentCSubstring& currentName =
-          parsedAltSvc.mValues[index].mValues[pairIndex].mName;
-      nsDependentCSubstring& currentValue =
-          parsedAltSvc.mValues[index].mValues[pairIndex].mValue;
-
-      if (!pairIndex) {
-        if (currentName.EqualsLiteral("clear")) {
-          clearEntry = true;
-          break;
-        }
-
-        // h2=[hostname]:443 or h3-xx=[hostname]:port
-        // XX is current version we support and it is define in nsHttp.h.
-        alpnRank = IsAlpnSupported(currentName);
-        npnToken = currentName;
-
-        int32_t colonIndex = currentValue.FindChar(':');
-        if (colonIndex >= 0) {
-          const nsDependentCSubstring portStr =
-              Substring(currentValue, colonIndex + 1);
-          if (Maybe<int32_t> port = ParsePort(portStr)) {
-            portno = *port;
-          } else {
-            invalidPort = true;
-            LOG(("Alt Svc ignoring invalid port '%s'",
-                 PromiseFlatCString(portStr).get()));
-          }
-        } else {
-          colonIndex = 0;
-        }
-        hostname.Assign(currentValue.BeginReading(), colonIndex);
-      } else if (currentName.EqualsLiteral("ma")) {
-        maxage = atoi(PromiseFlatCString(currentValue).get());
-      } else {
-        LOG(("Alt Svc ignoring parameter %s",
-             PromiseFlatCString(currentName).get()));
-      }
+  uint32_t start = 0;
+  while (start < buf.Length()) {
+    nsAutoCString authority, age;
+    const auto parsed =
+        rust_net_alt_svc_alternative(&buf, start, &authority, &age);
+    start = parsed.end + 1;
+    if (!parsed.protocol_length) {
+      continue;
     }
 
-    if (clearEntry) {
+    nsAutoCString npnToken(
+        Substring(buf, parsed.protocol_start, parsed.protocol_length));
+    if (npnToken.EqualsLiteral("clear")) {
       nsCString suffix;
       originAttributes.CreateSuffix(suffix);
       LOG(("Alt Svc clearing mapping for %s:%d:%s", originHost.get(),
@@ -209,8 +170,21 @@ void AltSvcMapping::ProcessHeader(
       continue;
     }
 
-    if (invalidPort) {
-      continue;
+    const auto alpnRank = IsAlpnSupported(npnToken);
+    uint32_t maxage = parsed.has_max_age ? atoi(age.get()) : 86400;
+    nsAutoCString hostname;
+    int32_t portno = originPort;
+    const int32_t colon = authority.FindChar(':');
+    if (colon >= 0) {
+      const auto portStr = Substring(authority, colon + 1);
+      auto port = ParsePort(portStr);
+      if (!port) {
+        LOG(("Alt Svc ignoring invalid port '%s'",
+             PromiseFlatCString(portStr).get()));
+        continue;
+      }
+      portno = *port;
+      hostname.Assign(authority.BeginReading(), colon);
     }
 
     if (NS_FAILED(NS_CheckPortSafety(portno, originScheme.get()))) {
