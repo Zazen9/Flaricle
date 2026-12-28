@@ -339,7 +339,7 @@ nsresult GetHttpResponseHeadFromCacheEntry(
   nsresult rv = entry->GetMetaDataElement("original-response-headers",
                                           getter_Copies(buf));
   if (NS_SUCCEEDED(rv)) {
-    rv = cachedResponseHead->ParseCachedOriginalHeaders((char*)buf.get());
+    rv = cachedResponseHead->ParseCachedOriginalHeaders(buf);
     if (NS_FAILED(rv)) {
       LOG(("  failed to parse original-response-headers\n"));
     }
@@ -355,7 +355,7 @@ nsresult GetHttpResponseHeadFromCacheEntry(
   // Parse string stored in a "response-head" metadata element.
   // These response headers will be merged with the orignal headers (i.e. the
   // headers stored in a "original-response-headers" metadata element).
-  rv = cachedResponseHead->ParseCachedHead(buf.get());
+  rv = cachedResponseHead->ParseCachedHead(buf);
   NS_ENSURE_SUCCESS(rv, rv);
   buf.Adopt(nullptr);
 

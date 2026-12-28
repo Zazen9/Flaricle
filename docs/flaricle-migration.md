@@ -110,6 +110,8 @@ Request and response heads append their start lines through Rust. The request wr
 
 Request heads and redirects use a shared Rust method classifier. Custom WebDAV methods retain their existing safe-method handling. Redirect policy returns both the method rewrite and body-header decision, including their distinct behavior for a 303 response to GET.
 
+Disk cache restoration reads original and consolidated response headers through one bounded Rust line scanner. Original metadata is borrowed read-only, and Gecko applies complete lines in order, preserving partial results when the last line is truncated.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

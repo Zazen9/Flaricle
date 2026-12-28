@@ -43,6 +43,18 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
   }
 }
 
+TEST(TestHttpResponseHead, CachedMetadataBoundaries)
+{
+  nsHttpResponseHead head;
+  ASSERT_EQ(NS_OK, head.ParseCachedOriginalHeaders(""_ns));
+  ASSERT_EQ(NS_ERROR_UNEXPECTED, head.ParseCachedHead(""_ns));
+  ASSERT_EQ(NS_ERROR_UNEXPECTED,
+            head.ParseCachedHead(
+                "HTTP/1.1 200 OK\r\nContent-Length: 17\r\nunfinished"_ns));
+  EXPECT_EQ(17, head.ContentLength());
+  EXPECT_EQ(NS_OK, head.ParseCachedHead("HTTP/1.1 200 OK\r\n\0unused"_ns));
+}
+
 TEST(TestHttpResponseHead, RequestMethodTransitions)
 {
   nsHttpRequestHead request;
@@ -569,11 +581,10 @@ TEST(TestHttpResponseHead, ContentTypePreservedOn304)
   nsresult rv;
 
   // Simlar to nsHttp::GetHttpResponseHeadFromCacheEntry
-  rv = cachedResponseHead.ParseCachedOriginalHeaders(
-      (char*)flattenedOriginal.get());
+  rv = cachedResponseHead.ParseCachedOriginalHeaders(flattenedOriginal);
   ASSERT_EQ(rv, NS_OK);
 
-  rv = cachedResponseHead.ParseCachedHead(flattenedHead.get());
+  rv = cachedResponseHead.ParseCachedHead(flattenedHead);
   ASSERT_EQ(rv, NS_OK);
 
   nsCString cachedContentType;
@@ -616,11 +627,10 @@ TEST(TestHttpResponseHead, ParseCachedHead)
   nsHttpResponseHead cachedResponseHead;
   nsresult rv;
 
-  rv = cachedResponseHead.ParseCachedOriginalHeaders(
-      (char*)flattenedOriginal.get());
+  rv = cachedResponseHead.ParseCachedOriginalHeaders(flattenedOriginal);
   ASSERT_EQ(rv, NS_OK);
 
-  rv = cachedResponseHead.ParseCachedHead(flattenedHead.get());
+  rv = cachedResponseHead.ParseCachedHead(flattenedHead);
   ASSERT_EQ(rv, NS_OK);
 
   nsCString cachedContentType;

@@ -318,30 +318,12 @@ class ResponseHeaderVisitor : public nsIHttpHeaderVisitor {
 };
 NS_IMPL_ISUPPORTS(ResponseHeaderVisitor, nsIHttpHeaderVisitor)
 
-nsresult nsHttpResponseHead::ParseCachedHead(const char* block) {
+nsresult nsHttpResponseHead::ParseCachedHead(const nsACString& block) {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
   LOG(("nsHttpResponseHead::ParseCachedHead [this=%p]\n", this));
 
-  // this command works on a buffer as prepared by Flatten, as such it is
-  // not very forgiving ;-)
-
-  const char* p = strstr(block, "\r\n");
-  if (!p) return NS_ERROR_UNEXPECTED;
-
-  ParseStatusLine_locked(nsDependentCSubstring(block, p - block));
-
-  do {
-    block = p + 2;
-
-    if (*block == 0) break;
-
-    p = strstr(block, "\r\n");
-    if (!p) return NS_ERROR_UNEXPECTED;
-
-    (void)ParseHeaderLine_locked(nsDependentCSubstring(block, p - block),
-                                 false);
-
-  } while (true);
+  nsresult rv = ParseCachedLines_locked(block, false);
+  NS_ENSURE_SUCCESS(rv, rv);
 
   // fixup content-type header.
   mContentTypeBuffer.Truncate();
@@ -355,50 +337,42 @@ nsresult nsHttpResponseHead::ParseCachedHead(const char* block) {
   return NS_OK;
 }
 
-nsresult nsHttpResponseHead::ParseCachedOriginalHeaders(char* block) {
+nsresult nsHttpResponseHead::ParseCachedOriginalHeaders(
+    const nsACString& block) {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
-  LOG(("nsHttpResponseHead::ParseCachedOriginalHeader [this=%p]\n", this));
+  return ParseCachedLines_locked(block, true);
+}
 
-  // this command works on a buffer as prepared by FlattenOriginalHeader,
-  // as such it is not very forgiving ;-)
+nsresult nsHttpResponseHead::ParseCachedLines_locked(const nsACString& block,
+                                                     bool original) {
+  nsAutoCString name, value;
+  uint32_t offset = 0;
+  for (;;) {
+    const auto parsed = rust_net_cached_header_line(&block, offset);
+    if (parsed.state == CachedLineState::End) {
+      return !original && offset == 0 ? NS_ERROR_UNEXPECTED : NS_OK;
+    }
+    if (parsed.state == CachedLineState::Incomplete) {
+      return NS_ERROR_UNEXPECTED;
+    }
 
-  if (!block) {
-    return NS_ERROR_UNEXPECTED;
+    const auto line = Substring(block, offset, parsed.length);
+    if (original) {
+      nsHttpAtom header;
+      if (NS_FAILED(nsHttpHeaderArray::ParseHeaderLine(line, &header, &name,
+                                                       &value))) {
+        return NS_OK;
+      }
+      nsresult rv = mHeaders.SetResponseHeaderFromCache(
+          header, name, value, nsHttpHeaderArray::eVarietyResponseNetOriginal);
+      NS_ENSURE_SUCCESS(rv, rv);
+    } else if (offset == 0) {
+      (void)ParseStatusLine_locked(line);
+    } else {
+      (void)ParseHeaderLine_locked(line, false);
+    }
+    offset += parsed.length + 2;
   }
-
-  char* p = block;
-  nsHttpAtom hdr;
-  nsAutoCString headerNameOriginal;
-  nsAutoCString val;
-  nsresult rv;
-
-  do {
-    block = p;
-
-    if (*block == 0) break;
-
-    p = strstr(block, "\r\n");
-    if (!p) return NS_ERROR_UNEXPECTED;
-
-    *p = 0;
-    if (NS_FAILED(nsHttpHeaderArray::ParseHeaderLine(
-            nsDependentCString(block, p - block), &hdr, &headerNameOriginal,
-            &val))) {
-      return NS_OK;
-    }
-
-    rv = mHeaders.SetResponseHeaderFromCache(
-        hdr, headerNameOriginal, val,
-        nsHttpHeaderArray::eVarietyResponseNetOriginal);
-
-    if (NS_FAILED(rv)) {
-      return rv;
-    }
-
-    p = p + 2;
-  } while (true);
-
-  return NS_OK;
 }
 
 void nsHttpResponseHead::AssignDefaultStatusText() {

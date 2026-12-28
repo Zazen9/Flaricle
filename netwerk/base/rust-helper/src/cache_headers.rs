@@ -1,0 +1,65 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+use nsstring::nsACString;
+
+#[repr(C)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum CachedLineState {
+    Line,
+    End,
+    Incomplete,
+}
+
+#[repr(C)]
+pub struct CachedHeaderLine {
+    state: CachedLineState,
+    length: u32,
+}
+
+fn cached_line(bytes: &[u8]) -> CachedHeaderLine {
+    use CachedLineState::*;
+    let mut state = End;
+    let mut length = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == 0 {
+            break;
+        }
+        if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            state = Line;
+            length = i as u32;
+            break;
+        }
+        state = Incomplete;
+    }
+    CachedHeaderLine { state, length }
+}
+
+// Cache metadata uses a NUL boundary even when its backing string has more bytes.
+#[no_mangle]
+pub extern "C" fn rust_net_cached_header_line(block: &nsACString, start: u32) -> CachedHeaderLine {
+    cached_line(&block[start as usize..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_boundaries() {
+        use CachedLineState::*;
+        for (input, state, length) in [
+            (b"one\r\ntwo".as_slice(), Line, 3),
+            (b"a\rb\n\r\n", Line, 4),
+            (b"\r\n", Line, 0),
+            (b"", End, 0),
+            (b"\0tail", End, 0),
+            (b"x\0\r\n", Incomplete, 0),
+            (b"x\r", Incomplete, 0),
+        ] {
+            let line = cached_line(input);
+            assert_eq!((line.state, line.length), (state, length));
+        }
+    }
+}

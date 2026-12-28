@@ -100,9 +100,8 @@ class nsHttpResponseHead {
   // To keep proper order of the original headers we MUST call
   // ParseCachedOriginalHeaders FIRST and then ParseCachedHead.
   //
-  // block must be null terminated.
-  [[nodiscard]] nsresult ParseCachedHead(const char* block);
-  [[nodiscard]] nsresult ParseCachedOriginalHeaders(char* block);
+  [[nodiscard]] nsresult ParseCachedHead(const nsACString& block);
+  [[nodiscard]] nsresult ParseCachedOriginalHeaders(const nsACString& block);
 
   // parse the status line.
   nsresult ParseStatusLine(const nsACString& line);
@@ -180,6 +179,8 @@ class nsHttpResponseHead {
                              const nsACString& aContentTypeValue)
       MOZ_REQUIRES(mRecursiveMutex);
 
+  nsresult ParseCachedLines_locked(const nsACString& block, bool original)
+      MOZ_REQUIRES(mRecursiveMutex);
   nsresult ParseStatusLine_locked(const nsACString& line)
       MOZ_REQUIRES(mRecursiveMutex);
   [[nodiscard]] nsresult ParseHeaderLine_locked(const nsACString& line,
