@@ -124,6 +124,8 @@ HTTP diagnostic logging now shares Rust classification for cookie and authentica
 
 Alt-Svc cache keys are assembled in Rust with the existing persisted format, including the origin attributes suffix, private browsing marker, and HTTP/3 marker. Gecko supplies the canonical suffix. The native `HttpFields.AltSvcCacheKey` test checks exact keys for default and explicit ports and a container suffix.
 
+Rust also writes the Alt-Svc mapping record. Its field order, integer widths, boolean markers, trailing delimiter, and legacy top-window and isolation slots match the existing Gecko reader. The native `HttpFields.AltSvcStorageRecord` test compares complete records byte for byte.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

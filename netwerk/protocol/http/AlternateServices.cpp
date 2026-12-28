@@ -429,41 +429,21 @@ void AltSvcMapping::GetConnectionInfo(
 }
 
 void AltSvcMapping::Serialize(nsCString& out) {
-  // Be careful, when serializing new members, add them to the end of this list.
-  out = mHttps ? "https:"_ns : "http:"_ns;
-  out.Append(mOriginHost);
-  out.Append(':');
-  out.AppendInt(mOriginPort);
-  out.Append(':');
-  out.Append(mAlternateHost);
-  out.Append(':');
-  out.AppendInt(mAlternatePort);
-  out.Append(':');
-  out.Append(mUsername);
-  out.Append(':');
-  out.Append(mPrivate ? 'y' : 'n');
-  out.Append(':');
-  out.AppendInt(mExpiresAt);
-  out.Append(':');
-  out.Append(mNPNToken);
-  out.Append(':');
-  out.Append(mValidated ? 'y' : 'n');
-  out.Append(':');
-  out.AppendInt(mStorageEpoch);
-  out.Append(':');
-  out.Append(mMixedScheme ? 'y' : 'n');
-  out.Append(':');
+  const AltSvcRecordFields fields{
+      .origin_port = mOriginPort,
+      .alternate_port = mAlternatePort,
+      .expires_at = mExpiresAt,
+      .storage_epoch = mStorageEpoch,
+      .https = mHttps,
+      .private_browsing = mPrivate,
+      .validated = mValidated,
+      .mixed_scheme = mMixedScheme,
+      .http3 = mIsHttp3,
+  };
   nsAutoCString suffix;
   mOriginAttributes.CreateSuffix(suffix);
-  out.Append(suffix);
-  out.Append(':');
-  out.Append(""_ns);  // Formerly topWindowOrigin. Now unused empty string.
-  out.Append('|');    // Be careful, the top window origin may contain colons!
-  out.Append('n');  // Formerly mIsolated. Now always 'n'. Should remove someday
-  out.Append(':');
-  out.Append(mIsHttp3 ? 'y' : 'n');
-  out.Append(':');
-  // Add code to serialize new members here!
+  rust_net_serialize_alt_svc(&fields, &mOriginHost, &mAlternateHost, &mUsername,
+                             &mNPNToken, &suffix, &out);
 }
 
 AltSvcMapping::AltSvcMapping(nsIDataStorage* storage, int32_t epoch,

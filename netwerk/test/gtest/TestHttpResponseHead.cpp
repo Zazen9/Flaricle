@@ -302,6 +302,36 @@ TEST(HttpFields, AltSvcCacheKey)
   EXPECT_EQ(key, "https:example.com:8443:.:^userContextId=7:3"_ns);
 }
 
+TEST(HttpFields, AltSvcStorageRecord)
+{
+  const nsCString origin("origin.example"), alternate("alt.example");
+  const nsCString user("alice"), protocol("h3"), suffix("^userContextId=7");
+  const nsCString empty;
+  nsCString output;
+  AltSvcRecordFields fields{
+      .origin_port = 443,
+      .alternate_port = 8443,
+      .expires_at = UINT32_MAX,
+      .storage_epoch = -1,
+      .https = true,
+      .private_browsing = true,
+      .validated = true,
+      .mixed_scheme = false,
+      .http3 = true,
+  };
+  rust_net_serialize_alt_svc(&fields, &origin, &alternate, &user, &protocol,
+                             &suffix, &output);
+  EXPECT_EQ(
+      output,
+      "https:origin.example:443:alt.example:8443:alice:y:4294967295:h3:y:-1:n:^userContextId=7:|n:y:"_ns);
+  fields = {};
+  fields.mixed_scheme = true;
+  rust_net_serialize_alt_svc(&fields, &origin, &alternate, &empty, &empty,
+                             &empty, &output);
+  EXPECT_EQ(output,
+            "http:origin.example:0:alt.example:0::n:0::n:0:y::|n:n:"_ns);
+}
+
 TEST(HttpFields, ParameterLists)
 {
   const nsCString header(
