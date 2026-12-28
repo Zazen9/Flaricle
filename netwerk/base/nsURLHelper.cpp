@@ -1038,47 +1038,9 @@ void URLParams::Delete(const nsACString& aName, const nsACString& aValue) {
 
 /* static */
 void URLParams::DecodeString(const nsACString& aInput, nsACString& aOutput) {
-  const char* const end = aInput.EndReading();
-  for (const char* iter = aInput.BeginReading(); iter != end;) {
-    // replace '+' with U+0020
-    if (*iter == '+') {
-      aOutput.Append(' ');
-      ++iter;
-      continue;
-    }
-
-    // Percent decode algorithm
-    if (*iter == '%') {
-      const char* const first = iter + 1;
-      const char* const second = first + 1;
-
-      const auto asciiHexDigit = [](char x) {
-        return (x >= 0x41 && x <= 0x46) || (x >= 0x61 && x <= 0x66) ||
-               (x >= 0x30 && x <= 0x39);
-      };
-
-      const auto hexDigit = [](char x) {
-        return x >= 0x30 && x <= 0x39
-                   ? x - 0x30
-                   : (x >= 0x41 && x <= 0x46 ? x - 0x37 : x - 0x57);
-      };
-
-      if (first != end && second != end && asciiHexDigit(*first) &&
-          asciiHexDigit(*second)) {
-        aOutput.Append(hexDigit(*first) * 16 + hexDigit(*second));
-        iter = second + 1;
-      } else {
-        aOutput.Append('%');
-        ++iter;
-      }
-
-      continue;
-    }
-
-    aOutput.Append(*iter);
-    ++iter;
-  }
-  AssignMaybeInvalidUTF8String(aOutput, aOutput);
+  const uint32_t start = aOutput.Length();
+  aOutput.Append(aInput);
+  net::rust_net_decode_url_param(&aOutput, start);
 }
 
 /* static */

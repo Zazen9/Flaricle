@@ -363,6 +363,39 @@ pub extern "C" fn rust_net_normalize_windows_file_url(
     true
 }
 
+#[no_mangle]
+pub extern "C" fn rust_net_decode_url_param(output: &mut nsACString, start: u32) {
+    let start = start as usize;
+    if let Some(offset) = output[start..]
+        .iter()
+        .position(|b| matches!(b, b'+' | b'%'))
+    {
+        let bytes = output.to_mut();
+        let mut read = start + offset;
+        let mut write = read;
+        while read < bytes.len() {
+            let byte = match &bytes[read..] {
+                [b'+', ..] => b' ',
+                [b'%', hi, lo, ..] if hi.is_ascii_hexdigit() && lo.is_ascii_hexdigit() => {
+                    let digit = |b: u8| char::from(b).to_digit(16).unwrap() as u8;
+                    let decoded = digit(*hi) << 4 | digit(*lo);
+                    read += 2;
+                    decoded
+                }
+                tail => tail[0],
+            };
+            bytes[write] = byte;
+            read += 1;
+            write += 1;
+        }
+        // Decoding only contracts the initialized byte range.
+        unsafe { output.set_length(write as u32) };
+    }
+    if let std::borrow::Cow::Owned(repaired) = String::from_utf8_lossy(output) {
+        output.assign(&repaired);
+    }
+}
+
 fn trimmed_uri_range(input: &[u8]) -> std::ops::Range<usize> {
     let start = input.iter().position(|&b| b > b' ').unwrap_or(input.len());
     let end = input[start..]

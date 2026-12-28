@@ -81,6 +81,32 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, DecodeURLParam)
+{
+  nsAutoCString result("p+%20:");
+  URLParams::DecodeString("%EF%BB%BF+%2b%2520%2F%00%fF%2X%"_ns, result);
+  EXPECT_EQ(result, "p+%20:\xef\xbb\xbf +%20/\0\xef\xbf\xbd%2X%"_ns);
+  result.Assign("\xe2"_ns);
+  URLParams::DecodeString("%82%ac"_ns, result);
+  EXPECT_EQ(result, "\xe2\x82\xac"_ns);
+  URLParams::DecodeString("%A%%2b+"_ns, result);
+  EXPECT_EQ(result, "\xe2\x82\xac%A%+ "_ns);
+}
+
+TEST(TestStandardURL, DecodeURLParamByteValues)
+{
+  for (unsigned byte = 0; byte <= 255; ++byte) {
+    nsAutoCString raw;
+    raw.Append(static_cast<char>(byte));
+    nsAutoCString expected;
+    ASSERT_TRUE(
+        NS_SUCCEEDED(UTF_8_ENCODING->DecodeWithoutBOMHandling(raw, expected)));
+    nsAutoCString result;
+    URLParams::DecodeString(nsPrintfCString("%%%02x", byte), result);
+    EXPECT_EQ(result, expected) << byte;
+  }
+}
+
 TEST(TestStandardURL, NormalizeWindowsFileURL)
 {
   nsAutoCString result("prefix:");
