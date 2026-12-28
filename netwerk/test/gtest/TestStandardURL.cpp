@@ -81,6 +81,59 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, SortURLParamKeys)
+{
+  URLParams params;
+  const nsLiteralCString keys[] = {"\xef\xbf\xbd"_ns,
+                                   "\xee\x80\x80"_ns,
+                                   "\xf0\x90\x80\x80"_ns,
+                                   "a\0z"_ns,
+                                   ""_ns,
+                                   "a"_ns,
+                                   "\xff"_ns,
+                                   "a\0"_ns,
+                                   "\xf0\x90\x80\x81"_ns,
+                                   "\xed\x9f\xbf"_ns,
+                                   "a"_ns};
+  for (unsigned i = 0; i < std::size(keys); ++i) {
+    params.Append(keys[i], nsPrintfCString("%u", i));
+  }
+  params.Sort();
+
+  constexpr unsigned order[] = {4, 5, 10, 7, 3, 9, 2, 8, 1, 0, 6};
+  for (unsigned i = 0; i < std::size(order); ++i) {
+    EXPECT_EQ(params.GetKeyAtIndex(i), keys[order[i]]);
+    EXPECT_EQ(params.GetValueAtIndex(i), nsPrintfCString("%u", order[i]));
+  }
+}
+
+TEST(TestStandardURL, CompareURLParamKeys)
+{
+  const nsLiteralCString suffixes[] = {""_ns,
+                                       "x"_ns,
+                                       "\0"_ns,
+                                       "\xc2\x80"_ns,
+                                       "\xe0\xa0\x80"_ns,
+                                       "\xf4\x8f\xbf\xbf"_ns,
+                                       "\xef\xbf\xbf"_ns,
+                                       "\xe2\x82"_ns,
+                                       "\x80"_ns,
+                                       "\xed\xa0\x80"_ns,
+                                       "\xef\xbf\xbd"_ns};
+  for (const auto& a : suffixes) {
+    for (const auto& b : suffixes) {
+      nsAutoCString lhs("shared"), rhs("shared");
+      lhs.Append(a);
+      rhs.Append(b);
+      const auto expected =
+          Compare(NS_ConvertUTF8toUTF16(lhs), NS_ConvertUTF8toUTF16(rhs));
+      const auto actual = net::rust_net_compare_url_param_keys(&lhs, &rhs);
+      EXPECT_EQ(actual < 0, expected < 0);
+      EXPECT_EQ(actual > 0, expected > 0);
+    }
+  }
+}
+
 TEST(TestStandardURL, SerializeURLParamBytes)
 {
   nsAutoCString bytes, expected("prefix:");

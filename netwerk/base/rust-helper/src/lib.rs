@@ -364,6 +364,22 @@ pub extern "C" fn rust_net_normalize_windows_file_url(
 }
 
 #[no_mangle]
+pub extern "C" fn rust_net_compare_url_param_keys(lhs: &nsACString, rhs: &nsACString) -> i32 {
+    for (i, (left, right)) in lhs.iter().zip(rhs.iter()).enumerate() {
+        if !left.is_ascii() && !right.is_ascii() {
+            // Ordering a supplementary character requires its UTF-16 surrogate pair.
+            let left = String::from_utf8_lossy(&lhs[i..]);
+            let right = String::from_utf8_lossy(&rhs[i..]);
+            return left.encode_utf16().cmp(right.encode_utf16()) as i32;
+        }
+        if left != right {
+            return left.cmp(right) as i32;
+        }
+    }
+    lhs.len().cmp(&rhs.len()) as i32
+}
+
+#[no_mangle]
 pub extern "C" fn rust_net_serialize_url_param(input: &nsACString, output: &mut nsACString) {
     for chunk in form_urlencoded::byte_serialize(input) {
         output.append(chunk);

@@ -1151,11 +1151,7 @@ void URLParams::Serialize(nsACString& aValue, bool aEncode) const {
 
 void URLParams::Sort() {
   mParams.StableSort([](const Param& lhs, const Param& rhs) {
-    // FIXME(emilio, bug 1888901): The URLSearchParams.sort() spec requires
-    // comparing by utf-16 code points... That's a bit unfortunate, maybe we
-    // can optimize the string conversions here?
-    return Compare(NS_ConvertUTF8toUTF16(lhs.mKey),
-                   NS_ConvertUTF8toUTF16(rhs.mKey));
+    return net::rust_net_compare_url_param_keys(&lhs.mKey, &rhs.mKey);
   });
 }
 
