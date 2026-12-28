@@ -116,7 +116,7 @@ Failed proxy CONNECT responses use the Rust HTTP status module to select the Gec
 
 Server-Timing headers and trailers use the Rust HTTP field parser to select each metric and its first duration and description. Gecko constructs the exposed timing objects and performs its existing duration conversion. The parser walks one metric at a time and avoids materializing nested parameter arrays.
 
-Alt-Svc now passes one alternative at a time from Rust to the Gecko mapping code. Rust selects the protocol, authority, and final case-sensitive `ma` parameter without building nested parameter arrays. Rust splits the decoded authority at the first colon and parses a digits-only port with checked arithmetic. An authority without a colon inherits the origin host and port. Gecko applies port safety, protocol support, and mapping lifetime policy. Rust tests cover list boundaries, permissive authorities, empty ages, and the `clear` directive. Allocation and latency measurements are pending.
+Alt-Svc now passes one alternative at a time from Rust to the Gecko mapping code. Rust selects the protocol, authority, and final case-sensitive `ma` parameter without building nested parameter arrays. Rust splits the decoded authority at the first colon and parses a digits-only port with checked arithmetic. An authority without a colon inherits the origin host and port. Rust returns the numeric lifetime directly, using a one-day default and retaining the platform’s legacy integer conversion for unusual values. Gecko checks port safety and protocol support and applies the lifetime to the mapping. Rust tests cover list boundaries, permissive authorities, empty ages, and the `clear` directive. Allocation and latency measurements are pending.
 
 ### Rewrite queue
 

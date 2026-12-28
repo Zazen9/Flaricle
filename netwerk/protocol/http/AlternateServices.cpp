@@ -133,9 +133,9 @@ void AltSvcMapping::ProcessHeader(
   nsTArray<RefPtr<AltSvcMapping>> otherMappings;
   uint32_t start = 0;
   while (start < buf.Length()) {
-    nsAutoCString hostname, age;
+    nsAutoCString hostname;
     const auto parsed =
-        rust_net_alt_svc_alternative(&buf, start, originPort, &hostname, &age);
+        rust_net_alt_svc_alternative(&buf, start, originPort, &hostname);
     start = parsed.end + 1;
     if (!parsed.protocol_length) {
       continue;
@@ -154,7 +154,6 @@ void AltSvcMapping::ProcessHeader(
     }
 
     const auto alpnRank = IsAlpnSupported(npnToken);
-    uint32_t maxage = parsed.has_max_age ? atoi(age.get()) : 86400;
     if (!parsed.valid_port) {
       LOG(("Alt Svc ignoring invalid port"));
       continue;
@@ -186,8 +185,8 @@ void AltSvcMapping::ProcessHeader(
         gHttpHandler->AltServiceCache()->GetStoragePtr(),
         gHttpHandler->AltServiceCache()->StorageEpoch(), originScheme,
         originHost, originPort, username, privateBrowsing,
-        NowInSeconds() + maxage, hostname, portno, npnToken, originAttributes,
-        isHttp3, alpnRank);
+        NowInSeconds() + parsed.max_age, hostname, portno, npnToken,
+        originAttributes, isHttp3, alpnRank);
     if (mapping->TTL() <= 0) {
       LOG(("Alt Svc invalid map"));
       mapping = nullptr;

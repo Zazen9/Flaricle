@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-use super::{assign_parameter, assign_unquoted, field_end, parameters, HttpParameter};
+use super::{assign_unquoted, field_end, parameters, HttpParameter};
 use nsstring::{nsACString, nsCString};
 
 #[repr(C)]
@@ -12,7 +12,7 @@ pub struct AltSvcAlternative {
     protocol_length: u32,
     port: i32,
     valid_port: bool,
-    has_max_age: bool,
+    max_age: u32,
 }
 
 #[derive(Default)]
@@ -43,16 +43,50 @@ fn parse_authority(value: &[u8], origin_port: i32) -> Option<(&[u8], i32)> {
         return Some((&[], origin_port));
     };
     let digits = &value[colon + 1..];
+    Some((&value[..colon], decimal_i32(digits)?))
+}
+
+fn decimal_i32(digits: &[u8]) -> Option<i32> {
     if digits.is_empty() {
         return None;
     }
-    let port = digits.iter().try_fold(0i32, |port, &byte| {
+    digits.iter().try_fold(0i32, |number, &byte| {
         if !byte.is_ascii_digit() {
             return None;
         }
-        port.checked_mul(10)?.checked_add(i32::from(byte - b'0'))
-    })?;
-    Some((&value[..colon], port))
+        number.checked_mul(10)?.checked_add(i32::from(byte - b'0'))
+    })
+}
+
+fn decoded_value<'a>(
+    parameter: &HttpParameter,
+    entry: &'a [u8],
+    scratch: &'a mut nsCString,
+) -> &'a [u8] {
+    let raw = parameter.value(entry);
+    if parameter.quoted && raw.contains(&b'\\') {
+        assign_unquoted(raw, scratch);
+        scratch
+    } else {
+        raw
+    }
+}
+
+fn max_age(value: &[u8]) -> u32 {
+    if let Some(seconds) = decimal_i32(value) {
+        return seconds as u32;
+    }
+
+    // Gecko accepts legacy atoi syntax and inherits the target C runtime's overflow behavior.
+    use std::ffi::{c_char, c_int};
+    extern "C" {
+        fn atoi(text: *const c_char) -> c_int;
+    }
+    let mut terminated = Vec::with_capacity(value.len() + 1);
+    terminated.extend_from_slice(value);
+    terminated.push(0);
+    // The buffer is NUL-terminated and lives through the call.
+    unsafe { atoi(terminated.as_ptr().cast()) as u32 }
 }
 
 #[no_mangle]
@@ -61,22 +95,15 @@ pub extern "C" fn rust_net_alt_svc_alternative(
     start: u32,
     origin_port: i32,
     hostname: &mut nsACString,
-    max_age: &mut nsACString,
 ) -> AltSvcAlternative {
     let end = field_end(header, start as usize, b',');
     let entry = &header[start as usize..end];
     let alternative = alternative(entry);
-    assign_parameter(entry, alternative.max_age.as_ref(), max_age);
     let protocol = alternative.protocol.unwrap_or_default();
-    let raw = protocol.value(entry);
     let mut decoded = nsCString::new();
-    let authority = if protocol.quoted && raw.contains(&b'\\') {
-        assign_unquoted(raw, &mut decoded);
-        &decoded[..]
-    } else {
-        raw
-    };
+    let authority = decoded_value(&protocol, entry, &mut decoded);
     let parsed = parse_authority(authority, origin_port);
+    let valid_port = parsed.is_some();
     let (host, port) = parsed.unwrap_or_default();
     hostname.assign(host);
     AltSvcAlternative {
@@ -84,14 +111,30 @@ pub extern "C" fn rust_net_alt_svc_alternative(
         protocol_start: start + protocol.name_start,
         protocol_length: protocol.name_length,
         port,
-        valid_port: parsed.is_some(),
-        has_max_age: alternative.max_age.is_some(),
+        valid_port,
+        max_age: alternative
+            .max_age
+            .map_or(86400, |p| max_age(decoded_value(&p, entry, &mut decoded))),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn max_age_preserves_legacy_prefixes() {
+        for (value, seconds) in [
+            (b"00042".as_slice(), 42),
+            (b"2147483647", i32::MAX as u32),
+            (b" +12seconds", 12),
+            (b"-1", u32::MAX),
+            (b"", 0),
+            (b"bad", 0),
+        ] {
+            assert_eq!(max_age(value), seconds);
+        }
+    }
 
     #[test]
     fn authority_preserves_origin_fallback_and_checked_decimal_ports() {
