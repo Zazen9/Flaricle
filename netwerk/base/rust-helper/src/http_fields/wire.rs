@@ -11,12 +11,20 @@ pub struct HttpWireField<'a> {
     value: &'a nsACString,
 }
 
+/// cbindgen:derive-helper-methods
 #[repr(C)]
-pub struct HttpWireRequest<'a> {
-    method: &'a nsACString,
-    target: &'a nsACString,
-    version: i32,
-    terminate: bool,
+pub enum HttpWireStart<'a> {
+    Request {
+        method: &'a nsACString,
+        target: &'a nsACString,
+        version: i32,
+        terminate: bool,
+    },
+    Response {
+        reason: &'a nsACString,
+        version: i32,
+        status: u16,
+    },
 }
 
 fn include_field(name: &[u8], empty: bool, prune_proxy: bool, prune_transients: bool) -> bool {
@@ -49,7 +57,7 @@ pub unsafe extern "C" fn rust_net_append_header_fields(
     count: usize,
     prune_proxy: bool,
     prune_transients: bool,
-    request: Option<&HttpWireRequest>,
+    start: Option<&HttpWireStart>,
 ) {
     let fields = if count == 0 {
         &mut [][..]
@@ -76,19 +84,49 @@ pub unsafe extern "C" fn rust_net_append_header_fields(
     } else {
         &fields[..]
     };
-    let start_line = request.into_iter().flat_map(|r| {
-        [
-            &r.method[..],
+    let mut decimal = itoa::Buffer::new();
+    let start_line: &[&[u8]] = match start {
+        Some(HttpWireStart::Request {
+            method,
+            target,
+            version,
+            ..
+        }) => &[
+            &method[..],
             b" ",
-            &r.target[..],
-            crate::http_status::request_line_suffix(r.version).as_bytes(),
-        ]
-    });
+            &target[..],
+            crate::http_status::request_line_suffix(*version).as_bytes(),
+        ],
+        Some(HttpWireStart::Response {
+            reason,
+            version,
+            status,
+        }) => {
+            let Some(prefix) = crate::http_status::response_line_prefix(*version) else {
+                return;
+            };
+            &[
+                prefix.as_bytes(),
+                decimal.format(*status).as_bytes(),
+                b" ",
+                &reason[..],
+                b"\r\n",
+            ]
+        }
+        None => &[],
+    };
     let headers = fields
         .iter()
         .flat_map(|f| [&f.name[..], b": ", &f.value[..], b"\r\n"]);
-    let terminator = request.filter(|r| r.terminate).map(|_| b"\r\n".as_slice());
-    let parts = start_line.chain(headers).chain(terminator);
+    let terminator = matches!(
+        start,
+        Some(HttpWireStart::Request {
+            terminate: true,
+            ..
+        })
+    )
+    .then_some(b"\r\n".as_slice());
+    let parts = start_line.iter().copied().chain(headers).chain(terminator);
     let prefix = output.len();
     let length = parts
         .clone()

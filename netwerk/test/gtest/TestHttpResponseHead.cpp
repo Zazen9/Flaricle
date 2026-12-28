@@ -158,6 +158,26 @@ TEST(TestHttpResponseHead, SerializeStartLines)
   EXPECT_TRUE(output.EqualsLiteral("prefix "));
 }
 
+TEST(HttpFields, CachedResponseWireFormat)
+{
+  nsHttpResponseHead response;
+  ASSERT_EQ(NS_OK, response.ParseStatusLine("HTTP/1.1 204 Nothing here"_ns));
+  nsCString output("prefix ");
+  response.Flatten(output, true);
+  EXPECT_EQ(output, "prefix HTTP/1.1 204 Nothing here\r\n"_ns);
+  ASSERT_EQ(NS_OK, response.ParseHeaderLine("Connection: close"_ns));
+  ASSERT_EQ(NS_OK, response.ParseHeaderLine("x-Keep: value"_ns));
+  output.Truncate();
+  response.Flatten(output, true);
+  EXPECT_EQ(output, "HTTP/1.1 204 Nothing here\r\nx-Keep: value\r\n"_ns);
+
+  nsHttpResponseHead restored;
+  ASSERT_EQ(NS_OK, restored.ParseCachedHead(output));
+  nsCString roundTrip;
+  restored.Flatten(roundTrip, true);
+  EXPECT_EQ(output, roundTrip);
+}
+
 TEST(TestHttpResponseHead, DecimalPrefixOutputs)
 {
   const char input[] = " +0042,suffix";

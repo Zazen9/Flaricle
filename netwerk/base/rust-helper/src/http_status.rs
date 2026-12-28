@@ -4,7 +4,6 @@
 
 use nsstring::nsACString;
 use std::ffi::c_char;
-use std::fmt::Write;
 
 /// Maps a failed proxy CONNECT response for HTTP channels and DNS-over-HTTPS.
 #[no_mangle]
@@ -164,7 +163,7 @@ pub(crate) fn request_line_suffix(version: i32) -> &'static str {
     }
 }
 
-fn response_line_prefix(version: i32) -> Option<&'static str> {
+pub(crate) fn response_line_prefix(version: i32) -> Option<&'static str> {
     match version {
         v if v == ParsedHttpVersion::Http09 as i32 => None,
         v if v == ParsedHttpVersion::Http11 as i32 => Some("HTTP/1.1 "),
@@ -172,24 +171,6 @@ fn response_line_prefix(version: i32) -> Option<&'static str> {
         v if v == ParsedHttpVersion::Http3 as i32 => Some("HTTP/3 "),
         _ => Some("HTTP/1.0 "),
     }
-}
-
-/// HTTP/0.9 has no response head. The caller then skips the header array too.
-#[no_mangle]
-pub extern "C" fn rust_net_append_response_line(
-    output: &mut nsACString,
-    version: i32,
-    status: u16,
-    reason: &nsACString,
-) -> bool {
-    let Some(prefix) = response_line_prefix(version) else {
-        return false;
-    };
-    output.append(prefix);
-    write!(output, "{status} ").unwrap();
-    output.append(reason);
-    output.append("\r\n");
-    true
 }
 
 #[cfg(test)]

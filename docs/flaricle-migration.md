@@ -146,6 +146,8 @@ Request origins and HTTP/2 push keys use a shared Rust byte writer. Gecko retain
 
 Outgoing HTTP/1 requests now serialize the start line, selected headers and optional terminating blank line in one Rust bulk write. Gecko holds the request lock from the body-framing decision through serialization. The native `TransactionRequestFraming` test covers CONNECT pruning, zero-length PUT, chunked framing and body-supplied headers.
 
+Response serialization also writes the status line and eligible fields together. The original network-header block remains a separate cache record. The native `CachedResponseWireFormat` case checks an empty block, pruning, exact CRLF boundaries and a disk-cache format round trip.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

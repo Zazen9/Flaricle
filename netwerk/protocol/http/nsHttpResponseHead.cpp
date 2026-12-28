@@ -283,11 +283,10 @@ void nsHttpResponseHead::SetContentLength(int64_t len) {
 
 void nsHttpResponseHead::Flatten(nsACString& buf, bool pruneTransients) {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
-  if (!rust_net_append_response_line(&buf, static_cast<int32_t>(mVersion),
-                                     mStatus, &mStatusText)) {
-    return;
-  }
-  mHeaders.Flatten(buf, false, pruneTransients);
+  if (mVersion == HttpVersion::v0_9) return;
+  const auto start = HttpWireStart::Response(
+      &mStatusText, static_cast<int32_t>(mVersion), mStatus);
+  mHeaders.Flatten(buf, false, pruneTransients, &start);
 }
 
 void nsHttpResponseHead::FlattenNetworkOriginalHeaders(nsACString& buf) {

@@ -344,9 +344,9 @@ void nsHttpRequestHead::Flatten(nsACString& buf, bool pruneProxyHeaders) const {
 
 void nsHttpRequestHead::FlattenLocked(nsACString& buf, bool pruneProxyHeaders,
                                       bool terminate) const {
-  const HttpWireRequest request{&mMethod, &mRequestURI,
-                                static_cast<int32_t>(mVersion), terminate};
-  mHeaders.Flatten(buf, pruneProxyHeaders, false, &request);
+  const auto start = HttpWireStart::Request(
+      &mMethod, &mRequestURI, static_cast<int32_t>(mVersion), terminate);
+  mHeaders.Flatten(buf, pruneProxyHeaders, false, &start);
 }
 
 nsCString nsHttpRequestHead::FlattenForTransaction(bool hasBody,
