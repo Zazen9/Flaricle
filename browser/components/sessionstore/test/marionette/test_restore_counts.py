@@ -39,41 +39,41 @@ TEST_WINDOWS = set([
 
 
 class RestoreCountsTestCase(SessionStoreTestCase):
-    """The number_of_* counts are recorded on every restore attempt, including
-    attempts that end up restoring nothing."""
-
     def _quit_and_restore(self):
         self.marionette.quit()
         self.marionette.start_session()
         self.marionette.set_context("chrome")
 
-    def _read_counts(self):
-        wait_for_fog(self.marionette)
-        # On a normal restore these are recorded from a deadline timer that
-        # runs COLLECT_RESULTS_AFTER_MS after the last window was restored,
-        # so they aren't there the moment the session starts.
+    def _assert_private_restore(self):
         Wait(self.marionette, timeout=40).until(
             lambda _: self.marionette.execute_script(
                 """
-                return Glean.sessionRestore.numberOfTabsRestored.testGetValue()
-                  != null;
+                const { StartupPerformance } = ChromeUtils.importESModule(
+                  "moz-src:///browser/components/sessionstore/StartupPerformance.sys.mjs"
+                );
+                return StartupPerformance.isRestored;
                 """
             ),
-            message="The restore counts should be recorded.",
+            message="Session restore should reach its completion notification.",
         )
-        return self.marionette.execute_script(
+        wait_for_fog(self.marionette)
+        counts = self.marionette.execute_script(
             """
             let counts = {};
             for (let name of [
               "numberOfTabsRestored",
               "numberOfWindowsRestored",
               "numberOfEagerTabsRestored",
+              "autoRestoreDurationUntilEagerTabsRestored",
+              "manualRestoreDurationUntilEagerTabsRestored",
             ]) {
-              counts[name] = Glean.sessionRestore[name].testGetValue();
+              counts[name] = Glean.sessionRestore[name].testGetValue() ?? null;
             }
             return counts;
             """
         )
+        for name, value in counts.items():
+            self.assertIsNone(value, f"{name} should remain unrecorded.")
 
 
 class TestCountsAfterRestore(RestoreCountsTestCase):
@@ -85,17 +85,11 @@ class TestCountsAfterRestore(RestoreCountsTestCase):
             test_windows=TEST_WINDOWS,
         )
 
-    def test_counts_are_recorded_when_tabs_are_restored(self):
+    def test_restore_is_private_when_tabs_are_restored(self):
         self._quit_and_restore()
+        self.wait_for_windows(self.test_windows, "Both fixture tabs should restore.")
 
-        counts = self._read_counts()
-        for name, value in counts.items():
-            self.assertIsNotNone(value, f"{name} should be recorded.")
-        self.assertGreater(
-            counts["numberOfTabsRestored"]["sum"],
-            0,
-            "Tabs were restored, so the count is not zero.",
-        )
+        self._assert_private_restore()
 
 
 class TestCountsWhenNothingRestored(RestoreCountsTestCase):
@@ -107,10 +101,9 @@ class TestCountsWhenNothingRestored(RestoreCountsTestCase):
             test_windows=TEST_WINDOWS,
         )
 
-    def test_counts_are_recorded_when_no_window_is_restored(self):
+    def test_restore_is_private_when_no_window_is_restored(self):
         # A session whose only windows are in _closedWindows restores no
-        # window at all, so the deadline timer that normally reports these
-        # counts is never started. Real sessions reach this on macOS, where
+        # window at all, so the restore deadline timer never starts. Real sessions reach this on macOS, where
         # quitting after closing the last window saves it only in
         # _closedWindows. Build that state from the live session, and since
         # SessionStore rewrites sessionstore.jsonlz4 on shutdown, write it to
@@ -141,11 +134,4 @@ class TestCountsWhenNothingRestored(RestoreCountsTestCase):
         self.marionette.start_session()
         self.marionette.set_context("chrome")
 
-        counts = self._read_counts()
-        for name, value in counts.items():
-            self.assertIsNotNone(
-                value, f"{name} should be recorded even with nothing restored."
-            )
-            self.assertEqual(
-                value["sum"], 0, f"{name} should report zero, not be absent."
-            )
+        self._assert_private_restore()

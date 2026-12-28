@@ -92,6 +92,9 @@ If the browser cannot reliably identify result delivery, use a provider-supporte
 
 ## Telemetry removal
 
+Session restore no longer collects the tab and window counts or eager-tab durations in `StartupPerformance`. The completion notification and local timestamp are available to Talos. Exercise both a populated session and a session with only closed windows using the Marionette test `test_restore_counts.py`.
+
+
 Flaricle removes browser telemetry from Mozilla and other providers. Desktop Firefox-on-Glean starts with ordinary collection disabled. Its Rust uploader discards every request, including queued deletion requests from older profiles. Legacy TelemetrySend disables scheduled, standalone and shutdown submissions. On upstream merges check the transport implementations and run the FOG preference, OHTTP, and Flaricle legacy transport tests. New Tab’s cached and uncached startup paths no longer measure the first visibility timestamp or send window dimensions with a session-start action. Top Sites no longer scans the visible tiles on mount and update to report icon types, pinned counts, or search shortcut counts. Direct tile clicks dispatch navigation or search actions without click or dwell reports. Rendering organic and sponsored tiles no longer installs impression observers or measures grid columns for reporting. Story and banner visibility no longer dispatches loaded-content or impression reports. Banner clicks dispatch only navigation. The Topics widget opens the selected destination without a view report, click report, or campaign query parameters. Direct story-card clicks send the navigation action without a dwell identifier, click report, or topic and layout metadata. Native middle-click and context-menu gestures on these cards no longer dispatch an open-intent report. The shared link menu dispatches the selected command and any user-facing toast. Opening a regular or private window from this menu carries only navigation data. History deletion and section blocking preserve the confirmation flow without recording the selection. Closing either Top Sites editor dispatches its local state action. The Windows uninstaller deletes legacy uninstall reports for its installation. The browser no longer creates them. Continue the inventory across crash submission, installer reporting, attribution, experiments, sponsored content, bundled SDKs, Android, and local metric stores. A desktop transport test covers only the paths it exercises.
 
 ## Default appearance
@@ -121,9 +124,11 @@ Set numerical release budgets after baseline repeatability is known, before eval
 
 ### Session restore baseline
 
-At `3bd590324626`, the optimized Linux ARM64 build took a median **692 ms** from process creation to the last restored tab in the Talos fixture. The nearest-rank 95th percentile was **703 ms** across 20 headless launches. Talos reported a suite score of 693 ms. These are local fork measurements. An upstream comparison and a visible-window measurement of the first usable tab are still open.
+At `3bd590324626`, the optimized Linux ARM64 build took a median **692 ms** on the Talos session-restore timer. The timer uses the latest eager tab restore event, or the start of restoration when no such event occurs. The nearest-rank 95th percentile was **703 ms** across 20 headless launches. Talos reported a suite score of 693 ms. These are local fork measurements. An upstream comparison and a visible-window measurement of the first usable tab are still open.
 
 Reproduce with `MOZ_HEADLESS=1 python3.12 mach talos-test -a sessionrestore --cycles 20`. Keep profiling in a separate run using `--cycles 1 --gecko-profile` and set `DISABLE_PROFILE_LAUNCH=1` to keep the viewer closed. During this run, Gecko rejected remote favicon loads from the fixture that lacked a loading principal. Preserve the fixture and profile settings for comparisons.
+
+The separate profiled launch reported 84 tabs in one window and zero eager tab restores, so its 664 ms result used the restoration-start fallback. In the first 724 ms, 48 parent main-thread samples included the V4L2 device probe. Repeat on a visible window with representative hardware before changing video initialization.
 
 Raw restore times in launch order (ms): 653, 595, 626, 694, 683, 642, 703, 710, 701, 695, 693, 696, 691, 688, 647, 701, 656, 697, 676, 696.
 

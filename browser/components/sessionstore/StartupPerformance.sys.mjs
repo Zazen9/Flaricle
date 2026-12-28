@@ -29,9 +29,6 @@ class _StartupPerformance {
    */
   RESTORED_TOPIC = "sessionstore-finished-restoring-initial-tabs";
 
-  // Instant at which we have started restoration (notification "sessionstore-restoring-on-startup")
-  #startTimeStamp = null;
-
   // Latest instant at which we have finished restoring a tab (DOM event "SSTabRestored")
   #latestRestoredTimeStamp = null;
 
@@ -49,11 +46,6 @@ class _StartupPerformance {
 
   // `true` once we are restored
   #isRestored = false;
-
-  // Statistics on the session we need to restore.
-  #totalNumberOfEagerTabs = 0;
-  #totalNumberOfTabs = 0;
-  #totalNumberOfWindows = 0;
 
   init() {
     for (let topic of OBSERVED_TOPICS) {
@@ -81,12 +73,9 @@ class _StartupPerformance {
   // Called when restoration starts.
   // Record the start timestamp, setup the timer and `this.#promiseFinished`.
   // Behavior is unspecified if there was already an ongoing measure.
-  #onRestorationStarts(isAutoRestore) {
+  #onRestorationStarts() {
     ChromeUtils.addProfilerMarker("_onRestorationStarts");
-    this.#latestRestoredTimeStamp = this.#startTimeStamp = Date.now();
-    this.#totalNumberOfEagerTabs = 0;
-    this.#totalNumberOfTabs = 0;
-    this.#totalNumberOfWindows = 0;
+    this.#latestRestoredTimeStamp = Date.now();
 
     // While we may restore several sessions in a single run of the browser,
     // that's a very unusual case, and not really worth measuring, so let's
@@ -106,34 +95,6 @@ class _StartupPerformance {
       try {
         this.#isRestored = true;
         Services.obs.notifyObservers(null, this.RESTORED_TOPIC);
-
-        // Once we are done restoring tabs, update Telemetry.
-        if (this.#latestRestoredTimeStamp != this.#startTimeStamp) {
-          // Only record durations after eager-tab activity
-          let delta = this.#latestRestoredTimeStamp - this.#startTimeStamp;
-          if (isAutoRestore) {
-            Glean.sessionRestore.autoRestoreDurationUntilEagerTabsRestored.accumulateSingleSample(
-              delta
-            );
-          } else {
-            Glean.sessionRestore.manualRestoreDurationUntilEagerTabsRestored.accumulateSingleSample(
-              delta
-            );
-          }
-        }
-        // Always record the counts, even when there's no eager-tab activity
-        Glean.sessionRestore.numberOfEagerTabsRestored.accumulateSingleSample(
-          this.#totalNumberOfEagerTabs
-        );
-        Glean.sessionRestore.numberOfTabsRestored.accumulateSingleSample(
-          this.#totalNumberOfTabs
-        );
-        Glean.sessionRestore.numberOfWindowsRestored.accumulateSingleSample(
-          this.#totalNumberOfWindows
-        );
-
-        // Reset
-        this.#startTimeStamp = null;
       } catch (ex) {
         console.error("StartupPerformance: error after resolving promise", ex);
       }
@@ -181,16 +142,13 @@ class _StartupPerformance {
     try {
       switch (topic) {
         case "sessionstore-restoring-on-startup":
-          this.#onRestorationStarts(true);
-          break;
         case "sessionstore-initiating-manual-restore":
-          this.#onRestorationStarts(false);
+          this.#onRestorationStarts();
           break;
         case "sessionstore-windows-restored":
           // Restoring finished without a single window being restored, so no
-          // tabs are coming and the deadline timer was never started. Record
-          // the zeroes now rather than never.
-          if (!this.#totalNumberOfWindows) {
+          // tabs are coming and the deadline timer was never started.
+          if (this.#deadlineTimer === null) {
             this.#finish();
           }
           break;
@@ -224,8 +182,6 @@ class _StartupPerformance {
             // Reset the delay, to give the tabs a little (more) time to restore.
             this.#startTimer();
 
-            this.#totalNumberOfWindows += 1;
-
             // Observe the restoration of all tabs. We assume that all tabs of this
             // window will have been restored before `COLLECT_RESULTS_AFTER_MS`.
             // The last call to `observer` will let us determine how long it took
@@ -235,13 +191,11 @@ class _StartupPerformance {
             let observer = () => {
               ChromeUtils.addProfilerMarker("SSTabRestored");
               this.#latestRestoredTimeStamp = Date.now();
-              this.#totalNumberOfEagerTabs += 1;
             };
             win.gBrowser.tabContainer.addEventListener(
               "SSTabRestored",
               observer
             );
-            this.#totalNumberOfTabs += win.gBrowser.tabContainer.itemCount;
 
             // Once we have finished collecting the results, clean up the observers.
             this.#promiseFinished.then(() => {
