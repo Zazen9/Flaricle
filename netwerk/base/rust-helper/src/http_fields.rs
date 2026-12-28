@@ -143,20 +143,45 @@ pub(crate) fn field_end(bytes: &[u8], mut i: usize, separator: u8) -> usize {
     i
 }
 
-#[no_mangle]
-pub extern "C" fn rust_net_http_list_end(header: &nsACString, start: u32) -> u32 {
-    field_end(header, start as usize, b',') as u32
-}
-
-#[repr(C)]
 #[derive(Default)]
-pub struct HttpParameter {
+struct HttpParameter {
     end: u32,
     name_start: u32,
     name_length: u32,
     value_start: u32,
     value_length: u32,
     quoted: bool,
+}
+
+impl HttpParameter {
+    fn name<'a>(&self, entry: &'a [u8]) -> &'a [u8] {
+        &entry[self.name_start as usize..(self.name_start + self.name_length) as usize]
+    }
+
+    fn value<'a>(&self, entry: &'a [u8]) -> &'a [u8] {
+        &entry[self.value_start as usize..(self.value_start + self.value_length) as usize]
+    }
+}
+
+fn parameters(entry: &[u8], permissive: bool) -> impl Iterator<Item = HttpParameter> + '_ {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        if start as usize >= entry.len() {
+            return None;
+        }
+        let parameter = parse_parameter(entry, start, permissive);
+        start = parameter.end + 1;
+        Some(parameter)
+    })
+    .filter(|parameter| parameter.name_length != 0)
+}
+
+fn assign_parameter(entry: &[u8], parameter: Option<&HttpParameter>, output: &mut nsACString) {
+    match parameter {
+        Some(p) if p.quoted => assign_unquoted(p.value(entry), output),
+        Some(p) => output.assign(p.value(entry)),
+        None => output.truncate(),
+    }
 }
 
 fn space(b: u8) -> bool {
@@ -275,15 +300,6 @@ mod content_length_tests {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn rust_net_http_parameter(
-    list: &nsACString,
-    start: u32,
-    permissive: bool,
-) -> HttpParameter {
-    parse_parameter(list, start, permissive)
-}
-
 fn parse_parameter(list: &[u8], start: u32, permissive: bool) -> HttpParameter {
     let end = field_end(list, start as usize, b';');
     let mut result = HttpParameter {
@@ -336,11 +352,6 @@ fn parse_parameter(list: &[u8], start: u32, permissive: bool) -> HttpParameter {
     }
     result.value_start = start + i as u32;
     result
-}
-
-#[no_mangle]
-pub extern "C" fn rust_net_unquote_http_value(input: &nsACString, out: &mut nsACString) {
-    assign_unquoted(input, out);
 }
 
 pub(crate) fn assign_unquoted(input: &[u8], out: &mut nsACString) {

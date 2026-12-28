@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-use super::{assign_unquoted, field_end, parse_parameter, HttpParameter};
+use super::{assign_parameter, field_end, parameters, HttpParameter};
 use nsstring::nsACString;
 
 #[repr(C)]
@@ -21,15 +21,8 @@ struct Alternative {
 
 fn alternative(entry: &[u8]) -> Alternative {
     let mut result = Alternative::default();
-    let mut start = 0;
-    while (start as usize) < entry.len() {
-        let param = parse_parameter(entry, start, true);
-        start = param.end + 1;
-        if param.name_length == 0 {
-            continue;
-        }
-        let name =
-            &entry[param.name_start as usize..(param.name_start + param.name_length) as usize];
+    for param in parameters(entry, true) {
+        let name = param.name(entry);
         if result.protocol.is_none() {
             result.protocol = Some(param);
             if name == b"clear" {
@@ -42,20 +35,6 @@ fn alternative(entry: &[u8]) -> Alternative {
     result
 }
 
-fn assign_value(entry: &[u8], parameter: Option<&HttpParameter>, output: &mut nsACString) {
-    if let Some(param) = parameter {
-        let value =
-            &entry[param.value_start as usize..(param.value_start + param.value_length) as usize];
-        if param.quoted {
-            assign_unquoted(value, output);
-        } else {
-            output.assign(value);
-        }
-    } else {
-        output.truncate();
-    }
-}
-
 #[no_mangle]
 pub extern "C" fn rust_net_alt_svc_alternative(
     header: &nsACString,
@@ -66,8 +45,8 @@ pub extern "C" fn rust_net_alt_svc_alternative(
     let end = field_end(header, start as usize, b',');
     let entry = &header[start as usize..end];
     let alternative = alternative(entry);
-    assign_value(entry, alternative.protocol.as_ref(), authority);
-    assign_value(entry, alternative.max_age.as_ref(), max_age);
+    assign_parameter(entry, alternative.protocol.as_ref(), authority);
+    assign_parameter(entry, alternative.max_age.as_ref(), max_age);
     let protocol = alternative.protocol.unwrap_or_default();
     AltSvcAlternative {
         end: end as u32,

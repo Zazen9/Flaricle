@@ -425,54 +425,6 @@ void EnsureBuffer(UniquePtr<char[]>& buf, uint32_t newSize, uint32_t preserve,
 void EnsureBuffer(UniquePtr<uint8_t[]>& buf, uint32_t newSize,
                   uint32_t preserve, uint32_t& objSize);
 
-// h2=":443"; ma=60; single
-// results in 3 mValues = {{h2, :443}, {ma, 60}, {single}}
-
-class ParsedHeaderPair {
- public:
-  ParsedHeaderPair(const char* name, int32_t nameLen, const char* val,
-                   int32_t valLen, bool isQuotedValue);
-
-  ParsedHeaderPair(ParsedHeaderPair const& copy)
-      : mName(copy.mName),
-        mValue(copy.mValue),
-        mUnquotedValue(copy.mUnquotedValue),
-        mIsQuotedValue(copy.mIsQuotedValue) {
-    if (mIsQuotedValue) {
-      mValue.Rebind(mUnquotedValue.BeginReading(), mUnquotedValue.Length());
-    }
-  }
-
-  nsDependentCSubstring mName;
-  nsDependentCSubstring mValue;
-
- private:
-  nsCString mUnquotedValue;
-  bool mIsQuotedValue;
-};
-
-class ParsedHeaderValueList {
- public:
-  ParsedHeaderValueList(const char* t, uint32_t len, bool allowInvalidValue);
-  nsTArray<ParsedHeaderPair> mValues;
-};
-
-class ParsedHeaderValueListList {
- public:
-  // RFC 7231 section 3.2.6 defines the syntax of the header field values.
-  // |allowInvalidValue| indicates whether the rule will be used to check
-  // the input text.
-  // Note that ParsedHeaderValueListList is currently used to parse
-  // Alt-Svc and Server-Timing header. |allowInvalidValue| is set to true
-  // when parsing Alt-Svc for historical reasons.
-  explicit ParsedHeaderValueListList(const nsCString& fullHeader,
-                                     bool allowInvalidValue = true);
-  nsTArray<ParsedHeaderValueList> mValues;
-
- private:
-  nsCString mFull;
-};
-
 void LogHeaders(const char* lineStart);
 
 // Returns aValue, or "******" when aName is a header carrying cookies or

@@ -492,59 +492,6 @@ void EnsureBuffer(UniquePtr<uint8_t[]>& buf, uint32_t newSize,
   localEnsureBuffer<uint8_t>(buf, newSize, preserve, objSize);
 }
 
-ParsedHeaderPair::ParsedHeaderPair(const char* name, int32_t nameLen,
-                                   const char* val, int32_t valLen,
-                                   bool isQuotedValue)
-    : mName(nsDependentCSubstring(nullptr, size_t(0))),
-      mValue(nsDependentCSubstring(nullptr, size_t(0))),
-      mIsQuotedValue(isQuotedValue) {
-  if (nameLen > 0) {
-    mName.Rebind(name, name + nameLen);
-  }
-  if (valLen > 0) {
-    if (mIsQuotedValue) {
-      const nsDependentCSubstring raw(val, valLen);
-      rust_net_unquote_http_value(&raw, &mUnquotedValue);
-      mValue.Rebind(mUnquotedValue.BeginWriting(), mUnquotedValue.Length());
-    } else {
-      mValue.Rebind(val, val + valLen);
-    }
-  }
-}
-
-ParsedHeaderValueList::ParsedHeaderValueList(const char* t, uint32_t len,
-                                             bool allowInvalidValue) {
-  if (!len) {
-    return;
-  }
-  const nsDependentCSubstring list(t, len);
-  uint32_t start = 0;
-  while (start < len) {
-    auto param = rust_net_http_parameter(&list, start, allowInvalidValue);
-    if (param.name_length) {
-      mValues.EmplaceBack(t + param.name_start, param.name_length,
-                          t + param.value_start, param.value_length,
-                          param.quoted);
-    }
-    start = param.end + 1;
-  }
-}
-
-ParsedHeaderValueListList::ParsedHeaderValueListList(
-    const nsCString& fullHeader, bool allowInvalidValue)
-    : mFull(fullHeader) {
-  uint32_t start = 0;
-  while (true) {
-    const uint32_t end = rust_net_http_list_end(&mFull, start);
-    mValues.EmplaceBack(mFull.BeginReading() + start, end - start,
-                        allowInvalidValue);
-    if (end == mFull.Length()) {
-      break;
-    }
-    start = end + 1;
-  }
-}
-
 Maybe<nsCString> CallingScriptLocationString() {
   if (!LOG4_ENABLED() && !xpc::IsInAutomation()) {
     return Nothing();

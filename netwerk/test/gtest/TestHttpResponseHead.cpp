@@ -1,6 +1,7 @@
 #include "chrome/common/ipc_message.h"
 #include "gtest/gtest.h"
 #include "mozilla/net/PHttpChannelParams.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsHttp.h"
 #include "nsHttpHeaderArray.h"
 #include "nsHttpRequestHead.h"
@@ -289,33 +290,45 @@ TEST(HttpFields, TokenAndValueByteRanges)
 
 TEST(HttpFields, ParameterLists)
 {
-  const nsCString header(" , h3=\":443\"; p=\"a\\\",;b\"; ma=42, id=a:b, ");
-  ParsedHeaderValueListList strict(header, false);
-  ASSERT_EQ(strict.mValues.Length(), 4u);
-  EXPECT_TRUE(strict.mValues[0].mValues.IsEmpty());
-  EXPECT_TRUE(strict.mValues[3].mValues.IsEmpty());
-  const auto& first = strict.mValues[1].mValues;
-  ASSERT_EQ(first.Length(), 3u);
-  EXPECT_EQ(first[0].mName, "h3"_ns);
-  EXPECT_EQ(first[0].mValue, ":443"_ns);
-  EXPECT_EQ(first[1].mValue, "a\",;b"_ns);
-  EXPECT_EQ(first[2].mValue, "42"_ns);
-  ASSERT_EQ(strict.mValues[2].mValues.Length(), 1u);
-  EXPECT_EQ(strict.mValues[2].mValues[0].mValue, "a"_ns);
-  ParsedHeaderValueListList permissive(header, true);
-  ASSERT_EQ(permissive.mValues.Length(), 4u);
-  ASSERT_EQ(permissive.mValues[2].mValues.Length(), 1u);
-  EXPECT_EQ(permissive.mValues[2].mValues[0].mValue, "a:b"_ns);
+  const nsCString header(
+      R"( , h3=":443"; desc="a\",;b"; ma=42, id=a:b;dur=a:b, )");
+  nsAutoCString authority, age, duration, description;
+  auto alt = rust_net_alt_svc_alternative(&header, 0, &authority, &age);
+  ASSERT_EQ(alt.protocol_length, 0u);
+  const auto first = alt.end + 1;
+  alt = rust_net_alt_svc_alternative(&header, first, &authority, &age);
+  EXPECT_EQ(Substring(header, alt.protocol_start, alt.protocol_length),
+            "h3"_ns);
+  EXPECT_EQ(authority, ":443"_ns);
+  EXPECT_TRUE(alt.has_max_age);
+  EXPECT_EQ(age, "42"_ns);
+
+  auto metric =
+      rust_net_server_timing_metric(&header, first, &duration, &description);
+  EXPECT_EQ(metric.end, alt.end);
+  EXPECT_EQ(description, "a\",;b"_ns);
+  metric = rust_net_server_timing_metric(&header, metric.end + 1, &duration,
+                                         &description);
+  EXPECT_EQ(duration, "a"_ns);
+  alt = rust_net_alt_svc_alternative(&header, alt.end + 1, &authority, &age);
+  EXPECT_EQ(authority, "a:b"_ns);
+  EXPECT_FALSE(alt.has_max_age);
+  alt = rust_net_alt_svc_alternative(&header, alt.end + 1, &authority, &age);
+  EXPECT_EQ(alt.protocol_length, 0u);
+  EXPECT_EQ(alt.end, header.Length());
 }
 
 TEST(HttpFields, BoundedParameterList)
 {
-  const char bytes[] = {'x', '=', 'v', ';', 'y', '=', '"', 'z', '"'};
-  ParsedHeaderValueList list(bytes, 8, false);
-  ASSERT_EQ(list.mValues.Length(), 2u);
-  EXPECT_EQ(list.mValues[0].mValue, "v"_ns);
-  EXPECT_EQ(list.mValues[1].mName, "y"_ns);
-  EXPECT_TRUE(list.mValues[1].mValue.IsEmpty());
+  const char bytes[] = R"(x;dur=v;desc="z")";
+  const nsDependentCSubstring header(bytes, sizeof(bytes) - 2);
+  nsAutoCString duration, description;
+  auto metric =
+      rust_net_server_timing_metric(&header, 0, &duration, &description);
+  EXPECT_EQ(metric.end, header.Length());
+  EXPECT_EQ(Substring(header, metric.name_start, metric.name_length), "x"_ns);
+  EXPECT_EQ(duration, "v"_ns);
+  EXPECT_TRUE(description.IsEmpty());
 }
 
 TEST(HttpFields, FindDelimitedToken)
