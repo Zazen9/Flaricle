@@ -123,3 +123,96 @@ fn parse(mut bytes: &[u8]) -> CacheDirectives {
 pub extern "C" fn rust_net_parse_cache_control(header: &nsACString) -> CacheDirectives {
     parse(header)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CacheDisposition {
+    Reuse,
+    Validate,
+    InspectExpired,
+    BackgroundRefresh,
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_request_cache_disposition(
+    request: &CacheDirectives,
+    age: u32,
+    freshness: u32,
+    now: u32,
+    expiration: u32,
+) -> CacheDisposition {
+    let validate = if request.no_cache {
+        true
+    } else if request.max_stale.present {
+        age.saturating_sub(freshness) > request.max_stale.value
+    } else if request.max_age.present {
+        // Ages are whole seconds. Even a just-received entry must honor max-age=0.
+        age >= request.max_age.value
+    } else if request.min_fresh.present {
+        freshness.saturating_sub(age) < request.min_fresh.value
+    } else if now < expiration {
+        false
+    } else {
+        return CacheDisposition::InspectExpired;
+    };
+    if validate {
+        CacheDisposition::Validate
+    } else {
+        CacheDisposition::Reuse
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_expired_cache_disposition(
+    must_validate: bool,
+    can_refresh: bool,
+    once_per_session: bool,
+    previous_session: bool,
+    freshness: u32,
+) -> CacheDisposition {
+    if must_validate {
+        CacheDisposition::Validate
+    } else if can_refresh {
+        CacheDisposition::BackgroundRefresh
+    } else if once_per_session && !previous_session && freshness != 0 {
+        CacheDisposition::Reuse
+    } else {
+        CacheDisposition::Validate
+    }
+}
+
+#[cfg(test)]
+mod revalidation_tests {
+    use super::*;
+
+    #[test]
+    fn directive_precedence_and_boundaries() {
+        use CacheDisposition::*;
+        let decide = |header: &[u8], age, freshness| {
+            rust_net_request_cache_disposition(&parse(header), age, freshness, 20, 20)
+        };
+        assert_eq!(decide(b"no-cache,max-stale", 0, 100), Validate);
+        assert_eq!(decide(b"max-age=0,max-stale=2", 12, 10), Reuse);
+        assert_eq!(decide(b"max-stale=2", 13, 10), Validate);
+        assert_eq!(decide(b"max-age=0", 0, 10), Validate);
+        assert_eq!(decide(b"min-fresh=5", 5, 10), Reuse);
+        assert_eq!(decide(b"min-fresh=5", 6, 10), Validate);
+        assert_eq!(decide(b"", 0, 0), InspectExpired);
+        assert_eq!(
+            rust_net_request_cache_disposition(&parse(b""), 0, 0, 19, 20),
+            Reuse
+        );
+    }
+
+    #[test]
+    fn expired_entry_policy() {
+        use CacheDisposition::*;
+        let decide = rust_net_expired_cache_disposition;
+        assert_eq!(decide(true, true, true, false, 1), Validate);
+        assert_eq!(decide(false, true, true, true, 0), BackgroundRefresh);
+        assert_eq!(decide(false, false, true, false, 1), Reuse);
+        assert_eq!(decide(false, false, true, true, 1), Validate);
+        assert_eq!(decide(false, false, true, false, 0), Validate);
+        assert_eq!(decide(false, false, false, false, 1), Validate);
+    }
+}

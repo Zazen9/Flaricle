@@ -291,7 +291,6 @@ bool ValidationRequired(bool isForcedValid,
   //
   // Check if the cache entry has expired...
 
-  bool doValidation = true;
   uint32_t now = NowInSeconds();
 
   uint32_t age = 0;
@@ -312,61 +311,30 @@ bool ValidationRequired(bool isForcedValid,
     return true;
   }
 
-  uint32_t maxAgeRequest, maxStaleRequest, minFreshRequest;
-
-  LOG(("  NowInSeconds()=%u, expiration time=%u, freshness lifetime=%u, age=%u",
-       now, expiration, freshness, age));
-
-  if (cacheControlRequest.NoCache()) {
-    LOG(("  validating, no-cache request"));
-    doValidation = true;
-  } else if (cacheControlRequest.MaxStale(&maxStaleRequest)) {
-    uint32_t staleTime = age > freshness ? age - freshness : 0;
-    doValidation = staleTime > maxStaleRequest;
-    LOG(("  validating=%d, max-stale=%u requested", doValidation,
-         maxStaleRequest));
-  } else if (cacheControlRequest.MaxAge(&maxAgeRequest)) {
-    // The input information for age and freshness calculation are in seconds.
-    // Hence, the internal logic can't have better resolution than seconds too.
-    // To make max-age=0 case work even for requests made in less than a second
-    // after the last response has been received, we use >= for compare.  This
-    // is correct because of the rounding down of the age calculated value.
-    doValidation = age >= maxAgeRequest;
-    LOG(("  validating=%d, max-age=%u requested", doValidation, maxAgeRequest));
-  } else if (cacheControlRequest.MinFresh(&minFreshRequest)) {
-    uint32_t freshTime = freshness > age ? freshness - age : 0;
-    doValidation = freshTime < minFreshRequest;
-    LOG(("  validating=%d, min-fresh=%u requested", doValidation,
-         minFreshRequest));
-  } else if (now < expiration) {
-    doValidation = false;
-    LOG(("  not validating, expire time not in the past"));
-  } else if (cachedResponseHead->MustValidateIfExpired()) {
-    doValidation = true;
-  } else if (cachedResponseHead->StaleWhileRevalidate(now, expiration) &&
-             StaticPrefs::network_http_stale_while_revalidate_enabled()) {
-    LOG(("  not validating, in the stall-while-revalidate window"));
-    doValidation = false;
-    if (performBackgroundRevalidation) {
-      *performBackgroundRevalidation = true;
-    }
-  } else if (loadFlags & nsIRequest::VALIDATE_ONCE_PER_SESSION) {
-    // If the cached response does not include expiration infor-
-    // mation, then we must validate the response, despite whether
-    // or not this is the first access this session.  This behavior
-    // is consistent with existing browsers and is generally expected
-    // by web authors.
-    if (freshness == 0) {
-      doValidation = true;
-    } else {
-      doValidation = fromPreviousSession;
-    }
-  } else {
-    doValidation = true;
+  CacheDisposition disposition =
+      cacheControlRequest.RequestDisposition(age, freshness, now, expiration);
+  if (disposition == CacheDisposition::InspectExpired) {
+    const bool mustValidate = cachedResponseHead->MustValidateIfExpired();
+    const bool canRefresh =
+        !mustValidate &&
+        cachedResponseHead->StaleWhileRevalidate(now, expiration) &&
+        StaticPrefs::network_http_stale_while_revalidate_enabled();
+    disposition = rust_net_expired_cache_disposition(
+        mustValidate, canRefresh,
+        loadFlags & nsIRequest::VALIDATE_ONCE_PER_SESSION, fromPreviousSession,
+        freshness);
   }
-
-  LOG(("%salidating based on expiration time\n", doValidation ? "V" : "Not v"));
-  return doValidation;
+  if (performBackgroundRevalidation) {
+    *performBackgroundRevalidation =
+        disposition == CacheDisposition::BackgroundRefresh;
+  }
+  const bool validate = disposition == CacheDisposition::Validate;
+  LOG(
+      ("Cache validation=%d, background refresh=%d, now=%u, expiration=%u, "
+       "freshness=%u, age=%u",
+       validate, disposition == CacheDisposition::BackgroundRefresh, now,
+       expiration, freshness, age));
+  return validate;
 }
 
 nsresult GetHttpResponseHeadFromCacheEntry(

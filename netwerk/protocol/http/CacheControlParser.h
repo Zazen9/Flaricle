@@ -18,6 +18,8 @@ class CacheControlParser final {
   [[nodiscard]] bool MaxStale(uint32_t* seconds);
   [[nodiscard]] bool MinFresh(uint32_t* seconds);
   [[nodiscard]] bool StaleWhileRevalidate(uint32_t* seconds);
+  CacheDisposition RequestDisposition(uint32_t age, uint32_t freshness,
+                                      uint32_t now, uint32_t expiration) const;
   bool NoCache();
   bool NoStore();
   bool Public();

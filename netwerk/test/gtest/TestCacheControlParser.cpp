@@ -145,3 +145,17 @@ TEST(TestCacheControlParser, StopAfterMalformedSeparator)
   EXPECT_EQ(seconds, 3u);
   EXPECT_FALSE(cc.NoCache());
 }
+
+TEST(TestCacheControlParser, RequestDisposition)
+{
+  CacheControlParser request("max-stale=2, max-age=0"_ns);
+  EXPECT_EQ(CacheDisposition::Reuse, request.RequestDisposition(12, 10, 5, 5));
+  EXPECT_EQ(CacheDisposition::Validate,
+            request.RequestDisposition(13, 10, 5, 5));
+
+  CacheControlParser unspecified(""_ns);
+  EXPECT_EQ(CacheDisposition::Reuse,
+            unspecified.RequestDisposition(0, 0, 4, 5));
+  EXPECT_EQ(CacheDisposition::InspectExpired,
+            unspecified.RequestDisposition(0, 0, 5, 5));
+}

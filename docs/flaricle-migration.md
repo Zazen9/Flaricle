@@ -92,6 +92,8 @@ Cache-Control directive parsing for HTTP requests and responses runs in `netwerk
 
 Response age, freshness lifetime and stale-while-revalidate window arithmetic run in Rust. Gecko retains the response lock, header date parsing and the clock. Explicit max-age bypasses date parsing, and the Last-Modified header is read only when a heuristic is needed. The native `TestHttpResponseHead` suite covers directive precedence, redirect eligibility, the one-week cap and stale-window boundaries.
 
+The HTTP channel’s expiration-based revalidation decision uses the parsed request directives directly in Rust. The channel retains its early load-flag and mandatory-validation checks, cache-entry error handling, and background refresh scheduling. It reads response revalidation headers only after the request policy returns an expired entry for inspection. Rust unit cases cover directive precedence, expiration boundaries and once-per-session reuse.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

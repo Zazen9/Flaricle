@@ -30,6 +30,12 @@ bool CacheControlParser::StaleWhileRevalidate(uint32_t* seconds) {
   return mDirectives.stale_while_revalidate.present;
 }
 
+CacheDisposition CacheControlParser::RequestDisposition(
+    uint32_t age, uint32_t freshness, uint32_t now, uint32_t expiration) const {
+  return rust_net_request_cache_disposition(&mDirectives, age, freshness, now,
+                                            expiration);
+}
+
 bool CacheControlParser::NoCache() { return mDirectives.no_cache; }
 
 bool CacheControlParser::NoStore() { return mDirectives.no_store; }
