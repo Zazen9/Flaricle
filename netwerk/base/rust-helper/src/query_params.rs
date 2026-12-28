@@ -61,19 +61,11 @@ pub extern "C" fn rust_net_decode_url_param(output: &mut nsACString, start: u32)
     }
 }
 
-#[no_mangle]
-pub extern "C" fn rust_net_next_url_param(
-    query: &nsACString,
-    offset: &mut u32,
-    decode: bool,
-    name: &mut nsACString,
-    value: &mut nsACString,
-    has_equals: &mut bool,
-) -> bool {
+fn next_field<'a>(query: &'a [u8], offset: &mut u32) -> Option<(&'a [u8], Option<&'a [u8]>)> {
     let remaining = &query[*offset as usize..];
     let Some(start) = remaining.iter().position(|&b| b != b'&') else {
         *offset = query.len() as u32;
-        return false;
+        return None;
     };
     let tail = &remaining[start..];
     let field = match tail.iter().position(|&b| b == b'&') {
@@ -86,20 +78,62 @@ pub extern "C" fn rust_net_next_url_param(
             tail
         }
     };
-
     let mut parts = field.splitn(2, |&b| b == b'=');
-    let key = parts.next().unwrap();
-    let val = parts.next();
+    Some((parts.next().unwrap(), parts.next()))
+}
+
+fn assign_decoded(dest: &mut nsACString, bytes: &[u8]) {
+    dest.assign(bytes);
+    rust_net_decode_url_param(dest, 0);
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_next_url_param(
+    query: &nsACString,
+    offset: &mut u32,
+    decode: bool,
+    name: &mut nsACString,
+    value: &mut nsACString,
+    has_equals: &mut bool,
+) -> bool {
+    let Some((key, val)) = next_field(query, offset) else {
+        return false;
+    };
     *has_equals = val.is_some();
     for (bytes, dest) in [(key, name), (val.unwrap_or_default(), value)] {
         if decode {
-            dest.assign(bytes);
-            rust_net_decode_url_param(dest, 0);
+            assign_decoded(dest, bytes);
         } else {
             dest.assign(String::from_utf8_lossy(bytes).as_ref());
         }
     }
     true
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_extract_url_param(
+    query: &nsACString,
+    wanted: &nsACString,
+    output: &mut nsACString,
+) -> bool {
+    let mut offset = 0;
+    let mut decoded = nsCString::new();
+    while let Some((key, value)) = next_field(query, &mut offset) {
+        let name = if key
+            .iter()
+            .all(|b| b.is_ascii() && !matches!(b, b'%' | b'+'))
+        {
+            key
+        } else {
+            assign_decoded(&mut decoded, key);
+            &decoded[..]
+        };
+        if name == &wanted[..] {
+            assign_decoded(output, value.unwrap_or_default());
+            return true;
+        }
+    }
+    false
 }
 
 /// Shared with Gecko's nsTArray through the generated C++ header.
@@ -200,20 +234,11 @@ pub extern "C" fn rust_net_delete_param(
 pub extern "C" fn rust_net_parse_params(pairs: &mut ThinVec<UrlQueryPair>, query: &nsACString) {
     pairs.clear();
     let mut offset = 0;
-    while (offset as usize) < query.len() {
+    while let Some((raw_key, raw_value)) = next_field(query, &mut offset) {
         let mut key = nsCString::new();
         let mut value = nsCString::new();
-        let mut has_equals = false;
-        if !rust_net_next_url_param(
-            query,
-            &mut offset,
-            true,
-            &mut key,
-            &mut value,
-            &mut has_equals,
-        ) {
-            break;
-        }
+        assign_decoded(&mut key, raw_key);
+        assign_decoded(&mut value, raw_value.unwrap_or_default());
         pairs.push(UrlQueryPair { key, value });
     }
 }

@@ -451,15 +451,12 @@ bool URLParams::ParseNextInternal(const nsACString& aInput, uint32_t& aOffset,
 bool URLParams::Extract(const nsACString& aInput, const nsACString& aName,
                         nsACString& aValue) {
   aValue.SetIsVoid(true);
-  return !URLParams::Parse(
-      aInput, true,
-      [&aName, &aValue](const nsACString& name, nsCString&& value) {
-        if (aName == name) {
-          aValue = std::move(value);
-          return false;
-        }
-        return true;
-      });
+  nsAutoCString value;
+  if (!net::rust_net_extract_url_param(&aInput, &aName, &value)) {
+    return false;
+  }
+  aValue = std::move(value);
+  return true;
 }
 
 void URLParams::ParseInput(const nsACString& aInput) {

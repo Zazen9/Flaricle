@@ -81,6 +81,23 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, ExtractFirstDecodedURLParam)
+{
+  nsCString value;
+  EXPECT_TRUE(URLParams::Extract("&&skip=%FF&%61+b=one%2Btwo&a+b=last"_ns,
+                                 "a b"_ns, value));
+  EXPECT_EQ(value, "one+two"_ns);
+  EXPECT_TRUE(URLParams::Extract("bad=%GG&%ff=%00"_ns, "\xef\xbf\xbd"_ns, value));
+  EXPECT_EQ(value, "\0"_ns);
+  EXPECT_TRUE(URLParams::Extract("&&flag&flag=later"_ns, "flag"_ns, value));
+  EXPECT_TRUE(value.IsEmpty());
+  EXPECT_FALSE(value.IsVoid());
+  EXPECT_TRUE(URLParams::Extract("&&=empty-key"_ns, ""_ns, value));
+  EXPECT_EQ(value, "empty-key"_ns);
+  EXPECT_FALSE(URLParams::Extract("&&=empty-key"_ns, "absent"_ns, value));
+  EXPECT_TRUE(value.IsVoid());
+}
+
 TEST(TestStandardURL, ParseURLParamFields)
 {
   const auto query = "&&x&x=&=a=b&&%26=%3D+\xff&stop&after&&"_ns;

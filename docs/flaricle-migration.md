@@ -82,6 +82,8 @@ The HTTP response head, document and media-element callers share the default sta
 
 The shared request and response Content-Type header parser lives in `netwerk_helper`. Rust scans byte slices, selects the effective media type and charset, and returns the charset parameter offsets in the original header. Gecko applies the result to the caller’s strings. Requests reject comma-separated lists. Responses accept lists and preserve the caller’s charset when a repeated type omits it. The native `ContentTypeParsing` tests cover both entry points.
 
+Single-parameter URL lookup now scans borrowed query fields in Rust and decodes the value of the first matching name. Bulk parsing and the callback API share the field scanner. The native `ExtractFirstDecodedURLParam` regression covers duplicate keys, decoding, bare flags, empty names and missing values.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
