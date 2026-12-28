@@ -15,16 +15,8 @@ function run_test() {
 
   afterSessionStartupInitialization(function cb() {
     Assert.equal(SessionStartup.sessionType, SessionStartup.NO_SESSION);
-    Assert.deepEqual(
-      shutdownSuccessEvents(),
-      [],
-      "No shutdown outcome is recorded when there is no session."
-    );
-    Assert.deepEqual(
-      shutdownOkCounts(),
-      { clean: null, unclean: null },
-      "shutdown_ok is not recorded when there is no session."
-    );
+    Assert.strictEqual(SessionStartup.previousSessionCrashed, null);
+    assertNoShutdownTelemetry();
     do_test_finished();
   });
 }

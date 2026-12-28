@@ -35,7 +35,6 @@ import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
-  BrowserUsageTelemetry: "resource:///modules/BrowserUsageTelemetry.sys.mjs",
   CrashMonitor:
     "moz-src:///toolkit/components/crashmonitor/CrashMonitor.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -155,12 +154,6 @@ class _SessionStartup {
    * @param parsed The object obtained by parsing |source| as JSON.
    */
   #onSessionFileRead({ source, parsed, noFilesFound }) {
-    const crashReasons = {
-      FINAL_STATE_WRITING_INCOMPLETE: "final-state-write-incomplete",
-      SESSION_STATE_FLAG_MISSING:
-        "session-state-missing-or-running-at-last-write",
-    };
-
     // Let observers modify the state before it is used
     let supportsStateString = this.#createSupportsString(source);
     Services.obs.notifyObservers(
@@ -201,25 +194,6 @@ class _SessionStartup {
     lazy.TabState.upgradeLegacyUrlbarOverrideInSession(this.#initialState);
     this.#recordTabGroupIntegrity(this.#initialState);
 
-    let initialState = this.#initialState;
-    Services.tm.idleDispatchToMainThread(() => {
-      let pinnedTabCount = initialState.windows.reduce((winAcc, win) => {
-        return (
-          winAcc +
-          win.tabs.reduce((tabAcc, tab) => {
-            return tabAcc + (tab.pinned ? 1 : 0);
-          }, 0)
-        );
-      }, 0);
-      // Session files written by Firefox 132 and earlier have no savedGroups.
-      let savedGroupsCount = initialState.savedGroups?.length ?? 0;
-      lazy.sessionStoreLogger.debug(
-        `initialState contains ${pinnedTabCount} pinned tabs and ${savedGroupsCount} saved groups`
-      );
-
-      lazy.BrowserUsageTelemetry.updateMaxTabPinnedCount(pinnedTabCount);
-    }, 60000);
-
     let isAutomaticRestoreEnabled = this.isAutomaticRestoreEnabled();
     lazy.sessionStoreLogger.debug(
       `isAutomaticRestoreEnabled: ${isAutomaticRestoreEnabled}`
@@ -232,17 +206,12 @@ class _SessionStartup {
       delete this.#initialState.lastSessionState;
     }
 
-    let previousSessionCrashedReason = "N/A";
     lazy.CrashMonitor.previousCheckpoints.then(checkpoints => {
       if (checkpoints) {
         // If the previous session finished writing the final state, we'll
         // assume there was no crash.
         this.#previousSessionCrashed =
           !checkpoints["sessionstore-final-state-write-complete"];
-        if (!checkpoints["sessionstore-final-state-write-complete"]) {
-          previousSessionCrashedReason =
-            crashReasons.FINAL_STATE_WRITING_INCOMPLETE;
-        }
       } else if (noFilesFound) {
         // If the Crash Monitor could not load a checkpoints file it will
         // provide null. This could occur on the first run after updating to
@@ -268,28 +237,7 @@ class _SessionStartup {
         this.#previousSessionCrashed =
           !stateFlagPresent ||
           this.#initialState.session.state == STATE_RUNNING_STR;
-        if (
-          !stateFlagPresent ||
-          this.#initialState.session.state == STATE_RUNNING_STR
-        ) {
-          previousSessionCrashedReason =
-            crashReasons.SESSION_STATE_FLAG_MISSING;
-        }
       }
-
-      // Report shutdown success via telemetry. Shortcoming here are
-      // being-killed-by-OS-shutdown-logic, shutdown freezing after
-      // session restore was written, etc.
-      Glean.sessionRestore.shutdownOk[
-        this.#previousSessionCrashed ? "false" : "true"
-      ].add();
-      Glean.sessionRestore.shutdownSuccessSessionStartup.record({
-        shutdown_ok: this.#previousSessionCrashed.toString(),
-        shutdown_reason: previousSessionCrashedReason,
-      });
-      lazy.sessionStoreLogger.debug(
-        `Previous shutdown ok? ${this.#previousSessionCrashed}, reason: ${previousSessionCrashedReason}`
-      );
 
       Services.obs.addObserver(this, "sessionstore-windows-restored", true);
 

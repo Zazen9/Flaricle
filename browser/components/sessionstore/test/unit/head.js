@@ -80,12 +80,6 @@ async function promiseStartupWith({ session, checkpoints }) {
   await new Promise(resolve => afterSessionStartupInitialization(resolve));
 }
 
-function shutdownSuccessEvents() {
-  let events =
-    Glean.sessionRestore.shutdownSuccessSessionStartup.testGetValue() ?? [];
-  return events.map(event => event.extra);
-}
-
 async function assertNoSessionAvailabilityEvent() {
   await CrashMonitor.previousCheckpoints;
   Assert.equal(
@@ -95,11 +89,13 @@ async function assertNoSessionAvailabilityEvent() {
   );
 }
 
-function shutdownOkCounts() {
-  return {
-    clean: Glean.sessionRestore.shutdownOk.true.testGetValue(),
-    unclean: Glean.sessionRestore.shutdownOk.false.testGetValue(),
-  };
+function assertNoShutdownTelemetry() {
+  Assert.equal(
+    Glean.sessionRestore.shutdownSuccessSessionStartup.testGetValue(),
+    null
+  );
+  Assert.equal(Glean.sessionRestore.shutdownOk.true.testGetValue(), null);
+  Assert.equal(Glean.sessionRestore.shutdownOk.false.testGetValue(), null);
 }
 
 async function writeCompressedFile(source, destination) {

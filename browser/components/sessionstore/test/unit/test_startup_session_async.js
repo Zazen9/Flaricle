@@ -25,16 +25,8 @@ function run_test() {
   writeCompressedFile(oldExtSessionFile, SessionFile.Paths.clean).then(() => {
     afterSessionStartupInitialization(function cb() {
       Assert.equal(SessionStartup.sessionType, SessionStartup.DEFER_SESSION);
-      Assert.deepEqual(
-        shutdownSuccessEvents(),
-        [{ shutdown_ok: "false", shutdown_reason: "N/A" }],
-        "A clean shutdown is recorded once, with shutdown_ok inverted."
-      );
-      Assert.deepEqual(
-        shutdownOkCounts(),
-        { clean: 1, unclean: null },
-        "shutdown_ok counts the shutdown as clean."
-      );
+      Assert.strictEqual(SessionStartup.previousSessionCrashed, false);
+      assertNoShutdownTelemetry();
       do_test_finished();
     });
   });
