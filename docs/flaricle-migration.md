@@ -104,6 +104,8 @@ HTTP request heads, response heads and trailer handlers share a Rust field-line 
 
 Rust classifies response status and cache directives for mandatory revalidation. Gecko reads the expiration headers only when the classifier requests them. The native `MandatoryCacheValidation` test covers status changes and max-age precedence over Expires.
 
+HTTP/2 and HTTP/3 length fields, transaction length checks, and HTTP response length and range headers now use one Rust decimal parser. Prefix callers receive the offset of the first unconsumed byte. Whole-field callers enforce the existing string boundary. The native `DecimalPrefixOutputs` test covers end pointers and output preservation.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

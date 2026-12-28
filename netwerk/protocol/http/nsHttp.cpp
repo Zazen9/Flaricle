@@ -5,7 +5,6 @@
 // HttpLog.h should generally be included first
 #include "nsHttp.h"
 
-#include <errno.h>
 #include <string.h>
 
 #include "CacheControlParser.h"
@@ -198,22 +197,15 @@ bool ParseInt64(const char* input, const char** next, int64_t* r) {
   MOZ_ASSERT(input);
   MOZ_ASSERT(r);
 
-  char* end = nullptr;
-  errno = 0;  // Clear errno to make sure its value is set by strtoll
-  int64_t value = strtoll(input, &end, /* base */ 10);
-
-  // Fail if: - the parsed number overflows.
-  //          - the end points to the start of the input string.
-  //          - we parsed a negative value. Consumers don't expect that.
-  if (errno != 0 || end == input || value < 0) {
-    LOG(("nsHttp::ParseInt64 value=%" PRId64 " errno=%d", value, errno));
+  const auto parsed = rust_net_http_decimal(input);
+  if (parsed.value < 0) {
+    LOG(("nsHttp::ParseInt64 failed\n"));
     return false;
   }
-
   if (next) {
-    *next = end;
+    *next = input + parsed.consumed;
   }
-  *r = value;
+  *r = parsed.value;
   return true;
 }
 

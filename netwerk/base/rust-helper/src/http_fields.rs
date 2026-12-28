@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+use crate::http_decimal::complete_decimal;
 use nsstring::nsACString;
 use std::ffi::{c_char, CStr};
 
@@ -187,25 +188,15 @@ pub extern "C" fn rust_net_content_lengths_match(left: &nsACString, right: &nsAC
     comparable_content_length(left) == comparable_content_length(right)
 }
 
-fn nonnegative_decimal(number: &[u8]) -> Option<i64> {
-    std::str::from_utf8(number)
-        .ok()?
-        .trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
-        .parse::<i64>()
-        .ok()
-        .filter(|&n| n >= 0)
-}
-
 fn response_content_length(header: &[u8]) -> Result<i64, nserror::nsresult> {
     // Fetch compares the text of every split value before interpreting the number.
     let first = repeated_field(header).ok_or(nserror::NS_ERROR_ILLEGAL_VALUE)?;
-    let number = first.split(|&b| b == 0).next().unwrap();
-    nonnegative_decimal(number).ok_or(nserror::NS_ERROR_NOT_AVAILABLE)
+    complete_decimal(first).ok_or(nserror::NS_ERROR_NOT_AVAILABLE)
 }
 
 fn range_size(header: &[u8]) -> Option<i64> {
     let slash = header.iter().rposition(|&b| b == b'/')?;
-    nonnegative_decimal(&header[slash + 1..])
+    complete_decimal(&header[slash + 1..])
 }
 
 /// The caller borrows a NUL-terminated Content-Range value from the header array.

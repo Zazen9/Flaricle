@@ -5,6 +5,7 @@
 mod cache_control;
 mod cache_freshness;
 mod content_type;
+mod http_decimal;
 mod http_fields;
 mod http_status;
 mod query_params;

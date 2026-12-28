@@ -42,6 +42,22 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
   }
 }
 
+TEST(TestHttpResponseHead, DecimalPrefixOutputs)
+{
+  const char input[] = " +0042,suffix";
+  const char* end = nullptr;
+  int64_t value = -1;
+  ASSERT_TRUE(nsHttp::ParseInt64(input, &end, &value));
+  EXPECT_EQ(input + 6, end);
+  EXPECT_EQ(42, value);
+  EXPECT_FALSE(nsHttp::ParseInt64("-42", &end, &value));
+  EXPECT_EQ(input + 6, end);
+  EXPECT_EQ(42, value);
+  EXPECT_TRUE(nsHttp::ParseInt64("-0", nullptr, &value));
+  EXPECT_EQ(0, value);
+  EXPECT_FALSE(nsHttp::ParseInt64(input, &value));
+}
+
 TEST(TestHttpResponseHead, MandatoryCacheValidation)
 {
   nsHttpResponseHead head;
