@@ -499,8 +499,6 @@ class nsHttpChannel final : public HttpBaseChannel,
   [[nodiscard]] nsresult ContinueAsyncRedirectChannelToURI(nsresult rv);
   [[nodiscard]] nsresult OpenRedirectChannel(nsresult rv);
 
-  HttpTrafficCategory CreateTrafficCategory();
-
   /**
    * A function that takes care of reading STS and PKP headers and enforcing
    * STS and PKP load rules. After a secure channel is erected, STS and PKP

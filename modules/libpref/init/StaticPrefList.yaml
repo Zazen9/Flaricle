@@ -16265,12 +16265,6 @@
   value: false
   mirror: always
 
-# Telemetry of traffic categories. Whether or not to enable HttpTrafficAnalyzer.
-- name: network.traffic_analyzer.enabled
-  type: RelaxedAtomicBool
-  value: true
-  mirror: always
-
 # Whether DNS resolution is limited to literals and cached entries.
 - name: network.dns.disabled
   type: RelaxedAtomicBool

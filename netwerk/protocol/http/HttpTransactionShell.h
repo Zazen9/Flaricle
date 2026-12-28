@@ -26,7 +26,6 @@ class nsITransportEventSink;
 
 namespace mozilla::net {
 
-enum HttpTrafficCategory : uint8_t;
 class nsHttpConnectionInfo;
 class nsHttpHeaderArray;
 class nsHttpRequestHead;
@@ -80,7 +79,7 @@ class HttpTransactionShell : public nsISupports {
       nsHttpRequestHead* reqHeaders, nsIInputStream* reqBody,
       uint64_t reqContentLength, nsIEventTarget* consumerTarget,
       nsIInterfaceRequestor* callbacks, nsITransportEventSink* eventsink,
-      uint64_t browserId, HttpTrafficCategory trafficCategory,
+      uint64_t browserId,
       nsIRequestContext* requestContext, ClassOfService classOfService,
       uint32_t initialRwin, bool responseTimeoutEnabled, uint64_t channelId,
       nsILoadInfo::IPAddressSpace aParentIPAddressSpace,
@@ -186,7 +185,7 @@ class HttpTransactionShell : public nsISupports {
       nsHttpRequestHead* reqHeaders, nsIInputStream* reqBody,                  \
       uint64_t reqContentLength, nsIEventTarget* consumerTarget,               \
       nsIInterfaceRequestor* callbacks, nsITransportEventSink* eventsink,      \
-      uint64_t browserId, HttpTrafficCategory trafficCategory,                 \
+      uint64_t browserId,                                                      \
       nsIRequestContext* requestContext, ClassOfService classOfService,        \
       uint32_t initialRwin, bool responseTimeoutEnabled, uint64_t channelId,   \
       nsILoadInfo::IPAddressSpace aParentIPAddressSpace,                       \

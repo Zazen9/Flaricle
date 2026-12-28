@@ -5,7 +5,6 @@
 #ifndef Http3Session_H_
 #define Http3Session_H_
 
-#include "HttpTrafficAnalyzer.h"
 #include "mozilla/Array.h"
 #include "mozilla/WeakPtr.h"
 #include "mozilla/dom/PWebTransport.h"

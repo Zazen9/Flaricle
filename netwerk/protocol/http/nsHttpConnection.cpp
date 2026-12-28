@@ -908,14 +908,6 @@ void nsHttpConnection::Close(nsresult reason, bool aIsShutdown) {
     mForceSendTimer = nullptr;
   }
 
-  if (!mTrafficCategory.IsEmpty()) {
-    HttpTrafficAnalyzer* hta = gHttpHandler->GetHttpTrafficAnalyzer();
-    if (hta) {
-      hta->IncrementHttpConnection(std::move(mTrafficCategory));
-      MOZ_ASSERT(mTrafficCategory.IsEmpty());
-    }
-  }
-
   nsCOMPtr<nsITLSSocketControl> tlsSocketControl;
   GetTLSSocketControl(getter_AddRefs(tlsSocketControl));
   if (tlsSocketControl) {

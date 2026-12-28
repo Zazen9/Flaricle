@@ -11,7 +11,6 @@
 #include <algorithm>
 
 #include "HttpConnectionBase.h"
-#include "HttpTrafficAnalyzer.h"
 #include "gtest/gtest.h"
 #include "mozilla/net/ClassOfService.h"
 #include "nsAHttpConnection.h"
@@ -90,7 +89,7 @@ static already_AddRefed<nsHttpTransaction> MakeTransaction(
       /*caps*/ 0, aCi, aReqHead, body,
       /*reqContentLength*/ 0, /*target*/ gSocketTransportService,
       /*callbacks*/ nullptr,
-      /*eventsink*/ nullptr, /*browserId*/ 0, HttpTrafficCategory::eInvalid,
+      /*eventsink*/ nullptr, /*browserId*/ 0,
       /*requestContext*/ nullptr, ClassOfService(), /*initialRwin*/ 0,
       /*responseTimeoutEnabled*/ false, /*channelId*/ 0,
       nsILoadInfo::IPAddressSpace::Unknown, LNAPerms{});

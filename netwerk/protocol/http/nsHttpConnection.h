@@ -9,7 +9,6 @@
 
 #include "ARefBase.h"
 #include "HttpConnectionBase.h"
-#include "HttpTrafficAnalyzer.h"
 #include "TimingStruct.h"
 #include "TlsHandshaker.h"
 #include "mozilla/Mutex.h"

@@ -185,7 +185,7 @@ nsresult nsHttpTransaction::Init(
     nsIInputStream* requestBody, uint64_t requestContentLength,
     nsIEventTarget* target, nsIInterfaceRequestor* callbacks,
     nsITransportEventSink* eventsink, uint64_t browserId,
-    HttpTrafficCategory trafficCategory, nsIRequestContext* requestContext,
+    nsIRequestContext* requestContext,
     ClassOfService classOfService, uint32_t initialRwin,
     bool responseTimeoutEnabled, uint64_t channelId,
     nsILoadInfo::IPAddressSpace aParentIpAddressSpace,
@@ -223,8 +223,6 @@ nsresult nsHttpTransaction::Init(
 
   mChannelId = channelId;
   mBrowserId = browserId;
-
-  mTrafficCategory = trafficCategory;
 
   LOG1(("nsHttpTransaction %p SetRequestContext %p\n", this, requestContext));
   mRequestContext = requestContext;
@@ -670,16 +668,6 @@ void nsHttpTransaction::OnActivated() {
 
   if (mActivated) {
     return;
-  }
-
-  if (mTrafficCategory != HttpTrafficCategory::eInvalid) {
-    HttpTrafficAnalyzer* hta = gHttpHandler->GetHttpTrafficAnalyzer();
-    if (hta) {
-      hta->IncrementHttpTransaction(mTrafficCategory);
-    }
-    if (mConnection) {
-      mConnection->SetTrafficCategory(mTrafficCategory);
-    }
   }
 
   if (mConnection && mRequestHead &&
@@ -1939,14 +1927,6 @@ void nsHttpTransaction::Close(nsresult reason) {
   const TimingStruct timings = Timings();
   if (timings.responseEnd.IsNull() && !timings.responseStart.IsNull()) {
     SetResponseEnd(TimeStamp::Now());
-  }
-
-  if (mTrafficCategory != HttpTrafficCategory::eInvalid) {
-    HttpTrafficAnalyzer* hta = gHttpHandler->GetHttpTrafficAnalyzer();
-    if (hta) {
-      hta->AccumulateHttpTransferredSize(mTrafficCategory, mTransferSize,
-                                         mContentRead);
-    }
   }
 
   if (isHttp2or3 &&

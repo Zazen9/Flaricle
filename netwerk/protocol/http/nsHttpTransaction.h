@@ -682,7 +682,6 @@ class nsHttpTransaction final : public nsAHttpTransaction,
   // ServerHello). See Apply0RTTTimingOverride.
   TimeStamp mEarlyDataSentTime;
 
-  HttpTrafficCategory mTrafficCategory{HttpTrafficCategory::eInvalid};
   // Shared pointer to the full CONNECT response head, owned by the connection.
   // Held here only so it survives the transaction being detached from the
   // connection; copying the RefPtr is just an addref rather than a deep copy

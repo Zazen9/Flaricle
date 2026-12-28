@@ -13,7 +13,6 @@
 #include "CookieService.h"
 #include "HttpChannelParent.h"
 #include "HttpLog.h"
-#include "HttpTrafficAnalyzer.h"
 #include "InterceptedHttpChannel.h"
 #include "LNAPermissionRequest.h"
 #include "LoadContextInfo.h"
@@ -2163,7 +2162,6 @@ nsresult nsHttpChannel::InitTransaction() {
   EnsureBrowserId();
   EnsureRequestContext();
 
-  HttpTrafficCategory category = CreateTrafficCategory();
   mTransaction->SetIsForWebTransport(!!mWebTransportSessionEventListener);
   mTransaction->SetRequestBodyIsStreaming(LoadUploadStreamIsStreaming());
 
@@ -2193,7 +2191,7 @@ nsresult nsHttpChannel::InitTransaction() {
 
   rv = mTransaction->Init(mCaps, mConnectionInfo, &mRequestHead, mUploadStream,
                           mReqContentLength, GetCurrentSerialEventTarget(),
-                          callbacks, this, mBrowserId, category,
+                          callbacks, this, mBrowserId,
                           mRequestContext, mClassOfService, mInitialRwin,
                           LoadResponseTimeoutEnabled(), mChannelId,
                           parentAddressSpace, mLNAPermission);
@@ -2203,55 +2201,6 @@ nsresult nsHttpChannel::InitTransaction() {
   }
 
   return rv;
-}
-
-HttpTrafficCategory nsHttpChannel::CreateTrafficCategory() {
-  MOZ_ASSERT(!mFirstPartyClassificationFlags ||
-             !mThirdPartyClassificationFlags);
-
-  if (!StaticPrefs::network_traffic_analyzer_enabled()) {
-    return HttpTrafficCategory::eInvalid;
-  }
-
-  HttpTrafficAnalyzer::ClassOfService cos;
-  {
-    if ((mClassOfService.Flags() & nsIClassOfService::Leader) &&
-        mLoadInfo->GetExternalContentPolicyType() ==
-            ExtContentPolicy::TYPE_SCRIPT) {
-      cos = HttpTrafficAnalyzer::ClassOfService::eLeader;
-    } else if (mLoadFlags & nsIRequest::LOAD_BACKGROUND) {
-      cos = HttpTrafficAnalyzer::ClassOfService::eBackground;
-    } else {
-      cos = HttpTrafficAnalyzer::ClassOfService::eOther;
-    }
-  }
-
-  bool isThirdParty = AntiTrackingUtils::IsThirdPartyChannel(this);
-
-  HttpTrafficAnalyzer::TrackingClassification tc;
-  {
-    uint32_t flags = isThirdParty ? mThirdPartyClassificationFlags
-                                  : mFirstPartyClassificationFlags;
-
-    using CF = nsIClassifiedChannel::ClassificationFlags;
-    using TC = HttpTrafficAnalyzer::TrackingClassification;
-
-    if (flags & CF::CLASSIFIED_TRACKING_CONTENT) {
-      tc = TC::eContent;
-    } else if (flags & CF::CLASSIFIED_FINGERPRINTING_CONTENT) {
-      tc = TC::eFingerprinting;
-    } else if (flags & CF::CLASSIFIED_ANY_BASIC_TRACKING) {
-      tc = TC::eBasic;
-    } else {
-      tc = TC::eNone;
-    }
-  }
-
-  bool isSystemPrincipal =
-      mLoadInfo->GetLoadingPrincipal() &&
-      mLoadInfo->GetLoadingPrincipal()->IsSystemPrincipal();
-  return HttpTrafficAnalyzer::CreateTrafficCategory(
-      NS_UsePrivateBrowsing(this), isSystemPrincipal, isThirdParty, cos, tc);
 }
 
 void nsHttpChannel::SetCachedContentType() {

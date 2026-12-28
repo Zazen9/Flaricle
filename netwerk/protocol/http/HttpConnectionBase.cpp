@@ -100,15 +100,6 @@ void HttpConnectionBase::SetSecurityCallbacks(
       "nsHttpConnection::mCallbacks", aCallbacks, false);
 }
 
-void HttpConnectionBase::SetTrafficCategory(HttpTrafficCategory aCategory) {
-  MOZ_ASSERT(OnSocketThread(), "not on socket thread");
-  if (aCategory == HttpTrafficCategory::eInvalid ||
-      mTrafficCategory.Contains(aCategory)) {
-    return;
-  }
-  (void)mTrafficCategory.AppendElement(aCategory);
-}
-
 void HttpConnectionBase::ChangeConnectionState(ConnectionState aState) {
   LOG(("HttpConnectionBase::ChangeConnectionState this=%p (%d->%d)", this,
        static_cast<uint32_t>(mConnectionState), static_cast<uint32_t>(aState)));

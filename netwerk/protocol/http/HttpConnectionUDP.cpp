@@ -747,14 +747,6 @@ void HttpConnectionUDP::Close(nsresult reason, bool aIsShutdown) {
     mForceSendTimer = nullptr;
   }
 
-  if (!mTrafficCategory.IsEmpty()) {
-    HttpTrafficAnalyzer* hta = gHttpHandler->GetHttpTrafficAnalyzer();
-    if (hta) {
-      hta->IncrementHttpConnection(std::move(mTrafficCategory));
-      MOZ_ASSERT(mTrafficCategory.IsEmpty());
-    }
-  }
-
   // A closed connection never completes a handshake; dropping the callback
   // also releases whatever it captured (the InnerConnectionEstablisher that
   // owns this connection, which would otherwise keep it alive in a cycle).

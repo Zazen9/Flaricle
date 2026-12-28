@@ -701,7 +701,7 @@ nsresult TRRServiceChannel::SetupTransaction() {
 
   rv = mTransaction->Init(mCaps, mConnectionInfo, &mRequestHead, mUploadStream,
                           mReqContentLength, mCurrentEventTarget, callbacks,
-                          this, mBrowserId, HttpTrafficCategory::eInvalid,
+                          this, mBrowserId,
                           mRequestContext, mClassOfService, mInitialRwin,
                           LoadResponseTimeoutEnabled(), mChannelId,
                           nsILoadInfo::IPAddressSpace::Unknown, perms);

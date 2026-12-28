@@ -10,7 +10,6 @@
 #include "ARefBase.h"
 #include "Http3Session.h"
 #include "HttpConnectionBase.h"
-#include "HttpTrafficAnalyzer.h"
 #include "TimingStruct.h"
 #include "mozilla/Mutex.h"
 #include "nsAHttpTransaction.h"

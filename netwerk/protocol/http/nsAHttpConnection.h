@@ -5,7 +5,6 @@
 #ifndef nsAHttpConnection_h_
 #define nsAHttpConnection_h_
 
-#include "HttpTrafficAnalyzer.h"
 #include "WebTransportSessionBase.h"
 #include "mozilla/TimeStamp.h"
 #include "mozilla/net/DNS.h"
@@ -161,10 +160,6 @@ class nsAHttpConnection : public nsISupports {
   // A notification of the current active tab id change.
   virtual void CurrentBrowserIdChanged(uint64_t id) = 0;
 
-  // categories set by nsHttpTransaction to identify how this connection is
-  // being used.
-  virtual void SetTrafficCategory(HttpTrafficCategory) = 0;
-
   virtual nsresult GetSelfAddr(NetAddr* addr) = 0;
   virtual nsresult GetPeerAddr(NetAddr* addr) = 0;
   virtual bool ResolvedByTRR() = 0;
@@ -255,9 +250,6 @@ class nsAHttpConnection : public nsISupports {
   }                                                                          \
   void SetSecurityCallbacks(nsIInterfaceRequestor* aCallbacks) override {    \
     if (fwdObject) (fwdObject)->SetSecurityCallbacks(aCallbacks);            \
-  }                                                                          \
-  void SetTrafficCategory(HttpTrafficCategory aCategory) override {          \
-    if (fwdObject) (fwdObject)->SetTrafficCategory(aCategory);               \
   }                                                                          \
   nsresult GetSelfAddr(NetAddr* addr) override {                             \
     if (!(fwdObject)) return NS_ERROR_FAILURE;                               \

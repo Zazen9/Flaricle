@@ -6,7 +6,6 @@
 #define HttpConnectionBase_h_
 
 #include "ARefBase.h"
-#include "HttpTrafficAnalyzer.h"
 #include "TimingStruct.h"
 #include "mozilla/Mutex.h"
 #include "mozilla/TimeStamp.h"
@@ -161,7 +160,6 @@ class HttpConnectionBase : public nsSupportsWeakReference {
     mCallbacks = new nsMainThreadPtrHolder<nsIInterfaceRequestor>(
         aName, aCallbacks, false);
   }
-  void SetTrafficCategory(HttpTrafficCategory);
 
   void BootstrapTimings(TimingStruct times);
   void SetDnsBootstrapTimings(TimeStamp domainLookupStart,
@@ -256,7 +254,6 @@ class HttpConnectionBase : public nsSupportsWeakReference {
   nsMainThreadPtrHandle<nsIInterfaceRequestor> mCallbacks
       MOZ_GUARDED_BY(mCallbacksLock);
 
-  nsTArray<HttpTrafficCategory> mTrafficCategory;
   PRIntervalTime mRtt{0};
   nsresult mErrorBeforeConnect = NS_OK;
 

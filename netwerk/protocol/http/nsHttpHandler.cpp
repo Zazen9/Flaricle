@@ -2771,16 +2771,6 @@ bool nsHttpHandler::IsHttp3Excluded(const nsACString& aRoutedHost) {
   return mExcludedHttp3Origins.Contains(aRoutedHost);
 }
 
-HttpTrafficAnalyzer* nsHttpHandler::GetHttpTrafficAnalyzer() {
-  MOZ_ASSERT(OnSocketThread(), "not on socket thread");
-
-  if (!StaticPrefs::network_traffic_analyzer_enabled()) {
-    return nullptr;
-  }
-
-  return &mHttpTrafficAnalyzer;
-}
-
 bool nsHttpHandler::IsHttp3Enabled() {
   static const uint32_t TLS3_PREF_VALUE = 4;
 

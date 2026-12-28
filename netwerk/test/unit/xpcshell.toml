@@ -1334,6 +1334,8 @@ skip-if = [
 
 ["test_http_sfv.js"]
 
+["test_http_traffic_metrics_removed.js"]
+
 ["test_httpauth.js"]
 
 ["test_httpcancel.js"]

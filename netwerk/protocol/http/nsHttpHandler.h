@@ -10,7 +10,6 @@
 #include "ASpdySession.h"
 #include "AlternateServices.h"
 #include "EventTokenBucket.h"
-#include "HttpTrafficAnalyzer.h"
 #include "mozilla/DataMutex.h"
 #include "mozilla/Mutex.h"
 #include "mozilla/StaticPtr.h"
@@ -475,8 +474,6 @@ class nsHttpHandler final : public nsIHttpProtocolHandler,
   void SetLastActiveTabLoadOptimizationHit(TimeStamp const& when);
   bool IsBeforeLastActiveTabLoadOptimization(TimeStamp const& when);
 
-  HttpTrafficAnalyzer* GetHttpTrafficAnalyzer();
-
   nsresult CompleteUpgrade(HttpTransactionShell* aTrans,
                            nsIHttpUpgradeListener* aUpgradeListener);
 
@@ -746,8 +743,6 @@ class nsHttpHandler final : public nsIHttpProtocolHandler,
   // The ratio for dispatching transactions from the focused window.
   mutable DataMutex<float> mFocusedWindowTransactionRatio{
       0.9f, "nsHttpHandler::FocusedWindowTransactionRatio"};
-
-  HttpTrafficAnalyzer mHttpTrafficAnalyzer;
 
  private:
   // For Rate Pacing Certain Network Events. Only assign this pointer on

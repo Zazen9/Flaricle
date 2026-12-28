@@ -15,7 +15,6 @@
 #include "HappyEyeballsConnectionAttempt.h"
 #include "HappyEyeballsTransaction.h"
 #include "HttpConnectionBase.h"
-#include "HttpTrafficAnalyzer.h"
 #include "InnerConnectionAttempt.h"
 #include "NullHttpTransaction.h"
 #include "PendingTransactionInfo.h"
@@ -1076,7 +1075,7 @@ TEST(HappyEyeballsConnectionAttempt, ZeroRttWinnerUsesItsOwnStreamOffset)
         NS_HTTP_USE_HAPPY_EYEBALLS, ci, &reqHead, /*reqBody*/ nullptr,
         /*reqContentLength*/ 0,
         /*target*/ gSocketTransportService, /*callbacks*/ nullptr,
-        /*eventsink*/ nullptr, /*browserId*/ 0, HttpTrafficCategory::eInvalid,
+        /*eventsink*/ nullptr, /*browserId*/ 0,
         /*requestContext*/ nullptr, ClassOfService(), /*initialRwin*/ 0,
         /*responseTimeoutEnabled*/ false, /*channelId*/ 0,
         nsILoadInfo::IPAddressSpace::Unknown, LNAPerms{});
@@ -1154,7 +1153,7 @@ static already_AddRefed<nsHttpTransaction> MakeRealTransaction(
       NS_HTTP_USE_HAPPY_EYEBALLS, aCi, aReqHead, /*reqBody*/ nullptr,
       /*reqContentLength*/ 0, /*target*/ gSocketTransportService,
       /*callbacks*/ nullptr,
-      /*eventsink*/ nullptr, /*browserId*/ 0, HttpTrafficCategory::eInvalid,
+      /*eventsink*/ nullptr, /*browserId*/ 0,
       /*requestContext*/ nullptr, ClassOfService(), /*initialRwin*/ 0,
       /*responseTimeoutEnabled*/ false, /*channelId*/ 0,
       nsILoadInfo::IPAddressSpace::Unknown, LNAPerms{});
