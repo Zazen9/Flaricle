@@ -1884,18 +1884,18 @@ void nsHttpHandler::PrefsChanged(const char* pref) {
       PREF_CHANGED(HTTP_PREF("enforce-framing.strict_chunked_encoding"))) {
     rv = Preferences::GetBool(HTTP_PREF("enforce-framing.http1"), &cVar);
     if (NS_SUCCEEDED(rv) && cVar) {
-      mEnforceH1Framing = FRAMECHECK_STRICT;
+      mEnforceH1Framing = FrameCheckLevel::Strict;
     } else {
       rv = Preferences::GetBool(
           HTTP_PREF("enforce-framing.strict_chunked_encoding"), &cVar);
       if (NS_SUCCEEDED(rv) && cVar) {
-        mEnforceH1Framing = FRAMECHECK_STRICT_CHUNKED;
+        mEnforceH1Framing = FrameCheckLevel::StrictChunked;
       } else {
         rv = Preferences::GetBool(HTTP_PREF("enforce-framing.soft"), &cVar);
         if (NS_SUCCEEDED(rv) && cVar) {
-          mEnforceH1Framing = FRAMECHECK_BARELY;
+          mEnforceH1Framing = FrameCheckLevel::Soft;
         } else {
-          mEnforceH1Framing = FRAMECHECK_LAX;
+          mEnforceH1Framing = FrameCheckLevel::Lax;
         }
       }
     }

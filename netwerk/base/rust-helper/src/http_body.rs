@@ -29,9 +29,76 @@ pub extern "C" fn rust_net_read_http_body(
     true
 }
 
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub enum FrameCheckLevel {
+    Lax,
+    Soft,
+    StrictChunked,
+    Strict,
+}
+
+/// Called on a clean close with an incomplete, explicitly framed response.
+/// Soft enforcement tolerates a missing terminal chunk at a chunk boundary
+/// and lets content decoders validate their own streams.
+#[no_mangle]
+pub extern "C" fn rust_net_report_partial_body(
+    level: FrameCheckLevel,
+    status: u16,
+    http11_or_later: bool,
+    chunked: bool,
+    inside_chunk: bool,
+    check_plain_length: bool,
+) -> bool {
+    if !http11_or_later || !(200..300).contains(&status) {
+        return false;
+    }
+    match level {
+        FrameCheckLevel::Lax => false,
+        FrameCheckLevel::Strict => true,
+        FrameCheckLevel::StrictChunked if chunked => true,
+        _ if chunked => inside_chunk,
+        _ => check_plain_length,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_body_enforcement_depends_on_the_framing_mode() {
+        use FrameCheckLevel::*;
+        // Mid-chunk, chunk boundary, plain length underrun, decoded length underrun.
+        for (level, expected) in [
+            (Lax, [false, false, false, false]),
+            (Soft, [true, false, true, false]),
+            (StrictChunked, [true, true, true, false]),
+            (Strict, [true, true, true, true]),
+        ] {
+            for ((chunked, inside, plain), report) in [
+                (true, true, false),
+                (true, false, true),
+                (false, false, true),
+                (false, false, false),
+            ]
+            .into_iter()
+            .zip(expected)
+            {
+                for status in [200, 206, 299] {
+                    assert_eq!(
+                        rust_net_report_partial_body(level, status, true, chunked, inside, plain),
+                        report
+                    );
+                }
+            }
+        }
+        for (status, modern) in [(199, true), (300, true), (200, false)] {
+            assert!(!rust_net_report_partial_body(
+                Strict, status, modern, true, true, true
+            ));
+        }
+    }
 
     #[test]
     fn splits_reads_and_preserves_the_delimiting_mode() {
