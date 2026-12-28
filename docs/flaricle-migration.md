@@ -106,6 +106,8 @@ Rust classifies response status and cache directives for mandatory revalidation.
 
 HTTP/2 and HTTP/3 length fields, transaction length checks, and HTTP response length and range headers now use one Rust decimal parser. Prefix callers receive the offset of the first unconsumed byte. Whole-field callers enforce the existing string boundary. The native `DecimalPrefixOutputs` test covers end pointers and output preservation.
 
+Request and response heads append their start lines through Rust. The request writer preserves Gecko’s version fallback, and the response writer signals when HTTP/0.9 requires skipping the entire header block. The native `SerializeStartLines` test checks the resulting bytes in a prepopulated buffer.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

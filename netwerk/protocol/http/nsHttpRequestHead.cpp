@@ -7,6 +7,7 @@
 
 #include "HttpLog.h"
 #include "mozilla/net/Dictionary.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsIHttpHeaderVisitor.h"
 
 //-----------------------------------------------------------------------------
@@ -361,26 +362,8 @@ bool nsHttpRequestHead::IsSafeMethod() const {
 
 void nsHttpRequestHead::Flatten(nsACString& buf, bool pruneProxyHeaders) const {
   RecursiveMutexAutoLock mon(mRecursiveMutex);
-  // note: the first append is intentional.
-
-  buf.Append(mMethod);
-  buf.Append(' ');
-  buf.Append(mRequestURI);
-  buf.AppendLiteral(" HTTP/");
-
-  switch (mVersion) {
-    case HttpVersion::v1_1:
-      buf.AppendLiteral("1.1");
-      break;
-    case HttpVersion::v0_9:
-      buf.AppendLiteral("0.9");
-      break;
-    default:
-      buf.AppendLiteral("1.0");
-  }
-
-  buf.AppendLiteral("\r\n");
-
+  rust_net_append_request_line(&buf, &mMethod, &mRequestURI,
+                               static_cast<int32_t>(mVersion));
   mHeaders.Flatten(buf, pruneProxyHeaders, false);
 }
 

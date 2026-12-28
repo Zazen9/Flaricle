@@ -4,6 +4,7 @@
 
 use nsstring::nsACString;
 use std::ffi::c_char;
+use std::fmt::Write;
 
 /// Return a process-lifetime, NUL-terminated literal suitable for Gecko's AssignLiteral.
 #[no_mangle]
@@ -82,6 +83,75 @@ pub enum ParsedHttpVersion {
     Http11 = 11,
     Http2 = 20,
     Http3 = 30,
+}
+
+fn request_line_suffix(version: i32) -> &'static str {
+    match version {
+        v if v == ParsedHttpVersion::Http09 as i32 => " HTTP/0.9\r\n",
+        v if v == ParsedHttpVersion::Http11 as i32 => " HTTP/1.1\r\n",
+        _ => " HTTP/1.0\r\n",
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_append_request_line(
+    output: &mut nsACString,
+    method: &nsACString,
+    target: &nsACString,
+    version: i32,
+) {
+    output.append(method);
+    output.append(" ");
+    output.append(target);
+    output.append(request_line_suffix(version));
+}
+
+fn response_line_prefix(version: i32) -> Option<&'static str> {
+    match version {
+        v if v == ParsedHttpVersion::Http09 as i32 => None,
+        v if v == ParsedHttpVersion::Http11 as i32 => Some("HTTP/1.1 "),
+        v if v == ParsedHttpVersion::Http2 as i32 => Some("HTTP/2 "),
+        v if v == ParsedHttpVersion::Http3 as i32 => Some("HTTP/3 "),
+        _ => Some("HTTP/1.0 "),
+    }
+}
+
+/// HTTP/0.9 has no response head. The caller then skips the header array too.
+#[no_mangle]
+pub extern "C" fn rust_net_append_response_line(
+    output: &mut nsACString,
+    version: i32,
+    status: u16,
+    reason: &nsACString,
+) -> bool {
+    let Some(prefix) = response_line_prefix(version) else {
+        return false;
+    };
+    output.append(prefix);
+    write!(output, "{status} ").unwrap();
+    output.append(reason);
+    output.append("\r\n");
+    true
+}
+
+#[cfg(test)]
+mod serialization_tests {
+    use super::*;
+
+    #[test]
+    fn version_text_for_requests_and_responses() {
+        for (version, request, response) in [
+            (0, " HTTP/1.0\r\n", Some("HTTP/1.0 ")),
+            (9, " HTTP/0.9\r\n", None),
+            (10, " HTTP/1.0\r\n", Some("HTTP/1.0 ")),
+            (11, " HTTP/1.1\r\n", Some("HTTP/1.1 ")),
+            (20, " HTTP/1.0\r\n", Some("HTTP/2 ")),
+            (30, " HTTP/1.0\r\n", Some("HTTP/3 ")),
+        ] {
+            assert_eq!(request_line_suffix(version), request);
+            assert_eq!(response_line_prefix(version), response);
+        }
+    }
 }
 
 fn decimal_prefix(bytes: &[u8]) -> Option<(u32, &[u8])> {

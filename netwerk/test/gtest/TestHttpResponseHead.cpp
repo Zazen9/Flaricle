@@ -3,6 +3,7 @@
 #include "mozilla/net/PHttpChannelParams.h"
 #include "nsHttp.h"
 #include "nsHttpHeaderArray.h"
+#include "nsHttpRequestHead.h"
 #include "nsIPrefBranch.h"
 #include "nsIPrefService.h"
 #include "nsURLHelper.h"
@@ -40,6 +41,29 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
     // See Bug 1829445 for more details
     ASSERT_EQ(copied, aHead);
   }
+}
+
+TEST(TestHttpResponseHead, SerializeStartLines)
+{
+  nsHttpRequestHead request;
+  request.SetMethod("GET"_ns);
+  request.SetRequestURI("/path?x=1"_ns);
+  request.SetVersion(HttpVersion::v1_1);
+  nsCString output("prefix "_ns);
+  request.Flatten(output);
+  EXPECT_TRUE(output.EqualsLiteral("prefix GET /path?x=1 HTTP/1.1\r\n"));
+
+  nsHttpResponseHead response;
+  ASSERT_EQ(NS_OK, response.ParseStatusLine("HTTP/2 201 Created"_ns));
+  ASSERT_EQ(NS_OK, response.ParseHeaderLine("X-Value: one"_ns));
+  output.AssignLiteral("prefix ");
+  response.Flatten(output, false);
+  EXPECT_TRUE(
+      output.EqualsLiteral("prefix HTTP/2 201 Created\r\nX-Value: one\r\n"));
+  ASSERT_EQ(NS_OK, response.ParseStatusLine("legacy body"_ns));
+  output.AssignLiteral("prefix ");
+  response.Flatten(output, false);
+  EXPECT_TRUE(output.EqualsLiteral("prefix "));
 }
 
 TEST(TestHttpResponseHead, DecimalPrefixOutputs)
