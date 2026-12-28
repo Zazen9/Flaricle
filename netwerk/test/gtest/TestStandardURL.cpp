@@ -79,6 +79,23 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, AbsoluteURLOverridesBase)
+{
+  EXPECT_TRUE(net_IsAbsoluteURL("https://example.org"_ns));
+  EXPECT_TRUE(net_IsAbsoluteURL("\0\x1f A+1.-://"_ns));
+  EXPECT_TRUE(net_IsAbsoluteURL("h\nt\rt\tp:\r/\n/"_ns));
+  EXPECT_TRUE(net_IsAbsoluteURL("x://"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL(""_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("//example.org"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("about:blank"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("x:/"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("0x://"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("a_b://"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("a\0b://"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("a: / /"_ns));
+  EXPECT_FALSE(net_IsAbsoluteURL("a:/\v/"_ns));
+}
+
 TEST(TestStandardURL, HostEndsInANumber)
 {
   const char* numeric[] = {"0",           "example.09",   "example.42.", "0x",

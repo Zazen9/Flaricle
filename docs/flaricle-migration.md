@@ -34,6 +34,8 @@ Make all fork changes directly on `Flaricle`, including documentation, implement
 
 The URL host classifier `IPv4Parser::EndsInANumber` calls `rust_net_host_ends_in_number` in the existing networking Rust helper. It borrows the host bytes and examines the last label to decide whether the caller should attempt IPv4 parsing. Numeric conversion and normalization remain the responsibility of `NormalizeIPv4`. When integrating changes to Mozilla's classifier, compare them with the Rust implementation and run `./mach gtest TestStandardURL.HostEndsInANumber` plus `./mach test netwerk/test/unit/test_standardurl.js`.
 
+The base-URI override check in `net_IsAbsoluteURL` maps to `rust_net_is_absolute_url`. The helper reads the borrowed URL bytes up to the authority prefix in one call. It accepts CR, LF and tab inside that prefix and skips other C0 bytes and space only at the start. Run `./mach gtest TestStandardURL.AbsoluteURLOverridesBase` and the standard URL xpcshell suite after upstream URL parser changes.
+
 The DNS name character check in `net_IsValidDNSHost` maps to `rust_net_has_dns_name_chars`. It borrows the host bytes. Gecko applies the 253-byte limit first and delegates other character sequences to the platform IP parser, including scoped IPv6 addresses. Run `./mach gtest 'TestDNSHost.*'` when integrating upstream changes to this path.
 
 Upstream's `ValidateIPv4Number`, `ParseIPv4Number10`, `ParseIPv4Number` and address assembly in `netwerk/base/IPv4Parser.cpp` map to `parse_ipv4_host` and `rust_net_normalize_ipv4` in `netwerk/base/rust-helper/src/lib.rs`. The Gecko adapter borrows the host for a single call and commits the formatted result on success. The Rust parser checks arithmetic and component widths and writes at most 15 bytes of dotted decimal. Run `./mach gtest 'TestStandardURL.*'` and `./mach test netwerk/test/unit/test_standardurl.js` after upstream parser changes. To compare normalization timings, run `GTEST_ALSO_RUN_DISABLED_TESTS=1 ./mach gtest 'TestStandardURL.DISABLED_NormalizePerf*'` on both builds.
@@ -135,6 +137,10 @@ Reproduce with `MOZ_HEADLESS=1 python3.12 mach talos-test -a sessionrestore --cy
 The separate profiled launch reported 84 tabs in one window and zero eager tab restores, so its 664 ms result used the restoration-start fallback. In the first 724 ms, 48 parent main-thread samples included the V4L2 device probe. Repeat on a visible window with representative hardware before changing video initialization.
 
 Raw restore times in launch order (ms): 653, 595, 626, 694, 683, 642, 703, 710, 701, 695, 693, 696, 691, 688, 647, 701, 656, 697, 676, 696.
+
+After removing session-startup and session-file reporting, the same 20-launch workload at `fee716ca8797` measured a 691 ms median and a 751 ms nearest-rank 95th percentile. Talos reported 692 ms. The independent runs differ by −1 ms at the median and +48 ms at the 95th percentile. These unpaired samples do not establish a speedup or explain the tail difference. The benchmark predates the absolute-URL port.
+
+Raw restore times in launch order (ms): 662, 692, 690, 763, 751, 632, 635, 654, 706, 719, 596, 593, 714, 688, 692, 648, 708, 697, 692, 637.
 
 ## Order of delivery
 

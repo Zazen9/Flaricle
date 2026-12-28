@@ -404,43 +404,7 @@ bool net_IsValidScheme(const nsACString& scheme) {
 }
 
 bool net_IsAbsoluteURL(const nsACString& uri) {
-  nsACString::const_iterator start, end;
-  uri.BeginReading(start);
-  uri.EndReading(end);
-
-  // Strip C0 and space from begining
-  while (start != end) {
-    if ((uint8_t)*start > 0x20) {
-      break;
-    }
-    start++;
-  }
-
-  Tokenizer p(Substring(start, end), "\r\n\t");
-
-  // First char must be alpha
-  if (!p.CheckChar(IsAsciiAlpha)) {
-    return false;
-  }
-
-  while (p.CheckChar(net_IsValidSchemeChar) || p.CheckWhite()) {
-    // Skip valid scheme characters or \r\n\t
-  }
-  if (!p.CheckChar(':')) {
-    return false;
-  }
-  p.SkipWhites();
-
-  if (!p.CheckChar('/')) {
-    return false;
-  }
-  p.SkipWhites();
-
-  if (p.CheckChar('/')) {
-    // aSpec is really absolute. Ignore aBaseURI in this case
-    return true;
-  }
-  return false;
+  return mozilla::net::rust_net_is_absolute_url(&uri);
 }
 
 void net_FilterURIString(const nsACString& input, nsACString& result) {

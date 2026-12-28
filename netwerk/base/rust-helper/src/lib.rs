@@ -335,6 +335,22 @@ pub extern "C" fn rust_net_host_ends_in_number(host: &nsACString) -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn rust_net_is_absolute_url(uri: &nsACString) -> bool {
+    // Only the authority form overrides a base URI in nsStandardURL::Init.
+    let mut bytes = uri
+        .iter()
+        .copied()
+        .skip_while(|&byte| byte <= b' ')
+        .filter(|byte| !matches!(byte, b'\r' | b'\n' | b'\t'));
+    if !bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic()) {
+        return false;
+    }
+    bytes.find(|&byte| !is_valid_scheme_char(byte)) == Some(b':')
+        && bytes.next() == Some(b'/')
+        && bytes.next() == Some(b'/')
+}
+
+#[no_mangle]
 pub extern "C" fn rust_net_is_valid_scheme_char(a_char: u8) -> bool {
     is_valid_scheme_char(a_char)
 }

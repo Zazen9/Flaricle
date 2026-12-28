@@ -56,6 +56,22 @@ function pairToURLs(pair) {
   return pair.map(stringToURL);
 }
 
+add_test(function test_authority_prefix_with_base() {
+  let base = stringToURL("http://base.example/directory/page");
+  for (let [spec, expected] of [
+    ["h\nttp:\t/\r/other.example/", "http://other.example/"],
+    ["child", "http://base.example/directory/child"],
+    ["//other.example/path", "http://other.example/path"],
+  ]) {
+    let url = Cc["@mozilla.org/network/standard-url-mutator;1"]
+      .createInstance(Ci.nsIStandardURLMutator)
+      .init(Ci.nsIStandardURL.URLTYPE_AUTHORITY, 80, spec, "UTF-8", base)
+      .finalize();
+    Assert.equal(url.spec, expected);
+  }
+  run_next_test();
+});
+
 add_test(function test_setEmptyPath() {
   var pairs = [
     ["http://example.com", "http://example.com/tests/dom/tests"],
