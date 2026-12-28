@@ -56,6 +56,31 @@ TEST(TestHttpResponseHead, CachedMetadataBoundaries)
   EXPECT_EQ(NS_OK, head.ParseCachedHead("HTTP/1.1 200 OK\r\n\0unused"_ns));
 }
 
+TEST(TestHttpResponseHead, CachedHeaderBatches)
+{
+  nsCString fields;
+  for (uint32_t i = 0; i < 33; ++i) {
+    fields.AppendLiteral("X-Field-");
+    fields.AppendInt(i);
+    fields.AppendLiteral(": present\r\n");
+  }
+  nsCString original(fields);
+  original.AppendLiteral("bad name: ignored\r\nContent-Length: 99\r\npartial");
+  nsHttpResponseHead head;
+  ASSERT_EQ(NS_OK, head.ParseCachedOriginalHeaders(original));
+  nsCString saved;
+  head.FlattenNetworkOriginalHeaders(saved);
+  EXPECT_EQ(saved, fields);
+
+  nsCString effective("HTTP/1.1 200 OK\r\n");
+  effective.Append(original);
+  ASSERT_EQ(NS_ERROR_UNEXPECTED, head.ParseCachedHead(effective));
+  EXPECT_EQ(99, head.ContentLength());
+  nsCString last;
+  ASSERT_EQ(NS_OK, head.GetHeader(nsHttp::ResolveAtom("X-Field-32"_ns), last));
+  EXPECT_EQ(last, "present"_ns);
+}
+
 TEST(TestHttpResponseHead, FirstOriginalContentTypeOption)
 {
   nsHttpResponseHead head;

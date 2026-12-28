@@ -344,33 +344,39 @@ nsresult nsHttpResponseHead::ParseCachedOriginalHeaders(
 
 nsresult nsHttpResponseHead::ParseCachedLines_locked(const nsACString& block,
                                                      bool original) {
-  nsAutoCString name, value;
   uint32_t offset = 0;
   for (;;) {
-    const auto parsed = rust_net_cached_header_line(&block, offset);
-    if (parsed.state == CachedLineState::End) {
+    const auto batch = rust_net_cached_fields(&block, offset, original);
+    for (uint32_t i = 0; i < batch.count; ++i) {
+      const auto& line = batch.lines[i];
+      const uint32_t start = offset;
+      offset += line.length + 2;
+      if (!original && start == 0) {
+        (void)ParseStatusLine_locked(Substring(block, start, line.length));
+        continue;
+      }
+      const auto& field = line.field;
+      const auto name = Substring(block, start, field.name_length);
+      const nsHttpAtom atom =
+          field.name_length ? nsHttp::ResolveAtom(name) : nsHttpAtom();
+      if (!atom) {
+        if (original) return NS_OK;
+        continue;
+      }
+      const auto value =
+          Substring(block, start + field.value_start, field.value_length);
+      if (original) {
+        nsresult rv = mHeaders.SetResponseHeaderFromCache(
+            atom, name, value, nsHttpHeaderArray::eVarietyResponseNetOriginal);
+        NS_ENSURE_SUCCESS(rv, rv);
+      } else {
+        (void)ApplyResponseField_locked(atom, name, value, false);
+      }
+    }
+    if (batch.state == CachedLineState::End) {
       return !original && offset == 0 ? NS_ERROR_UNEXPECTED : NS_OK;
     }
-    if (parsed.state == CachedLineState::Incomplete) {
-      return NS_ERROR_UNEXPECTED;
-    }
-
-    const auto line = Substring(block, offset, parsed.length);
-    if (original) {
-      nsHttpAtom header;
-      if (NS_FAILED(nsHttpHeaderArray::ParseHeaderLine(line, &header, &name,
-                                                       &value))) {
-        return NS_OK;
-      }
-      nsresult rv = mHeaders.SetResponseHeaderFromCache(
-          header, name, value, nsHttpHeaderArray::eVarietyResponseNetOriginal);
-      NS_ENSURE_SUCCESS(rv, rv);
-    } else if (offset == 0) {
-      (void)ParseStatusLine_locked(line);
-    } else {
-      (void)ParseHeaderLine_locked(line, false);
-    }
-    offset += parsed.length + 2;
+    if (batch.state == CachedLineState::Incomplete) return NS_ERROR_UNEXPECTED;
   }
 }
 
@@ -417,7 +423,11 @@ nsresult nsHttpResponseHead::ParseStatusLine_locked(const nsACString& line) {
 
 nsresult nsHttpResponseHead::ParseHeaderLine(const nsACString& line) {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
-  return ParseHeaderLine_locked(line, true);
+  nsHttpAtom hdr;
+  nsAutoCString name, value;
+  if (NS_FAILED(nsHttpHeaderArray::ParseHeaderLine(line, &hdr, &name, &value)))
+    return NS_OK;
+  return ApplyResponseField_locked(hdr, name, value, true);
 }
 
 void nsHttpResponseHead::ParseContentTypeValue(const nsHttpAtom& aAtom,
@@ -447,20 +457,12 @@ void nsHttpResponseHead::ParseContentTypeValue(const nsHttpAtom& aAtom,
   }
 }
 
-nsresult nsHttpResponseHead::ParseHeaderLine_locked(
-    const nsACString& line, bool originalFromNetHeaders) {
-  nsHttpAtom hdr;
-  nsAutoCString headerNameOriginal;
-  nsAutoCString val;
-
-  if (NS_FAILED(nsHttpHeaderArray::ParseHeaderLine(
-          line, &hdr, &headerNameOriginal, &val))) {
-    return NS_OK;
-  }
-
+nsresult nsHttpResponseHead::ApplyResponseField_locked(
+    const nsHttpAtom& hdr, const nsACString& headerNameOriginal,
+    const nsACString& val, bool originalFromNetHeaders) {
   // reject the header if there are 0x00 bytes in the value.
   // (see https://github.com/httpwg/http-core/issues/215 for details).
-  if (val.FindChar('\0') >= 0) {
+  if (originalFromNetHeaders && val.FindChar('\0') >= 0) {
     return NS_ERROR_DOM_INVALID_HEADER_VALUE;
   }
 
@@ -481,12 +483,13 @@ nsresult nsHttpResponseHead::ParseHeaderLine_locked(
   if (hdr == nsHttp::Content_Length) {
     rv = ParseResponseContentLength(val);
     if (rv == NS_ERROR_ILLEGAL_VALUE) {
-      LOG(("illegal content-length! %s\n", val.get()));
+      LOG(("illegal content-length! %s\n", PromiseFlatCString(val).get()));
       return rv;
     }
 
     if (rv == NS_ERROR_NOT_AVAILABLE) {
-      LOG(("content-length value ignored! %s\n", val.get()));
+      LOG(("content-length value ignored! %s\n",
+           PromiseFlatCString(val).get()));
     }
 
   } else if (hdr == nsHttp::Content_Type) {
@@ -494,7 +497,7 @@ nsresult nsHttpResponseHead::ParseHeaderLine_locked(
   } else if (hdr == nsHttp::Cache_Control) {
     ParseCacheControl(mHeaders.PeekHeader(hdr));
   } else if (hdr == nsHttp::Pragma) {
-    ParsePragma(val.get());
+    ParsePragma(PromiseFlatCString(val).get());
   }
   return NS_OK;
 }

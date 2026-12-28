@@ -24,7 +24,7 @@ fn token_symbol(b: u8) -> bool {
 }
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct HttpHeaderLine {
     name_length: u32,
     value_start: u32,
@@ -32,7 +32,7 @@ pub struct HttpHeaderLine {
 }
 
 // A zero name length denotes a malformed line. Offsets index the original nsACString.
-fn header_line(line: &[u8]) -> HttpHeaderLine {
+pub(crate) fn header_line(line: &[u8]) -> HttpHeaderLine {
     let name_end = line
         .iter()
         .position(|&b| !token_symbol(b))

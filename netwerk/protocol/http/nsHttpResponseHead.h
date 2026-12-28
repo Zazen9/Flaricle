@@ -183,8 +183,9 @@ class nsHttpResponseHead {
       MOZ_REQUIRES(mRecursiveMutex);
   nsresult ParseStatusLine_locked(const nsACString& line)
       MOZ_REQUIRES(mRecursiveMutex);
-  [[nodiscard]] nsresult ParseHeaderLine_locked(const nsACString& line,
-                                                bool originalFromNetHeaders)
+  [[nodiscard]] nsresult ApplyResponseField_locked(
+      const nsHttpAtom& hdr, const nsACString& headerNameOriginal,
+      const nsACString& val, bool originalFromNetHeaders)
       MOZ_REQUIRES(mRecursiveMutex);
 
   // these return failure if the header does not exist.

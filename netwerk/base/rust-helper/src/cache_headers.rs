@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+use crate::http_fields::{header_line, HttpHeaderLine};
 use nsstring::nsACString;
 
 #[repr(C)]
@@ -12,8 +13,7 @@ pub enum CachedLineState {
     Incomplete,
 }
 
-#[repr(C)]
-pub struct CachedHeaderLine {
+struct CachedHeaderLine {
     state: CachedLineState,
     length: u32,
 }
@@ -36,10 +36,48 @@ fn cached_line(bytes: &[u8]) -> CachedHeaderLine {
     CachedHeaderLine { state, length }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct CachedField {
+    length: u32,
+    field: HttpHeaderLine,
+}
+
+#[repr(C)]
+pub struct CachedFieldBatch {
+    lines: [CachedField; 16],
+    count: u32,
+    state: CachedLineState,
+}
+
 // Cache metadata uses a NUL boundary even when its backing string has more bytes.
 #[no_mangle]
-pub extern "C" fn rust_net_cached_header_line(block: &nsACString, start: u32) -> CachedHeaderLine {
-    cached_line(&block[start as usize..])
+pub extern "C" fn rust_net_cached_fields(
+    block: &nsACString,
+    start: u32,
+    original: bool,
+) -> CachedFieldBatch {
+    let mut batch = CachedFieldBatch {
+        lines: [CachedField::default(); 16],
+        count: 0,
+        state: CachedLineState::Line,
+    };
+    let mut offset = start as usize;
+    for slot in &mut batch.lines {
+        let remaining = &block[offset..];
+        let line = cached_line(remaining);
+        if line.state != CachedLineState::Line {
+            batch.state = line.state;
+            break;
+        }
+        slot.length = line.length;
+        if original || offset != 0 {
+            slot.field = header_line(&remaining[..line.length as usize]);
+        }
+        batch.count += 1;
+        offset += line.length as usize + 2;
+    }
+    batch
 }
 
 fn imf_fixdate(value: &[u8]) -> Option<u32> {

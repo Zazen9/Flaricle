@@ -110,7 +110,7 @@ Request and response heads append their start lines through Rust. The request wr
 
 Request heads and redirects use a shared Rust method classifier. Custom WebDAV methods retain their existing safe-method handling. Redirect policy returns both the method rewrite and body-header decision, including their distinct behavior for a 303 response to GET.
 
-Disk cache restoration reads original and consolidated response headers through one bounded Rust line scanner. Original metadata is borrowed read-only, and Gecko applies complete lines in order, preserving partial results when the last line is truncated.
+Disk cache restoration reads original and consolidated response headers in batches of up to 16 lines. Rust returns field offsets into the cache record. Gecko borrows the original names and values and applies complete lines in order. The native `CachedHeaderBatches` case checks multiple batches, the distinct handling of malformed names in each record, and preservation of complete fields before a truncated tail.
 
 Failed proxy CONNECT responses use the Rust HTTP status module to select the Gecko error reported by HTTP channels, DNS-over-HTTPS and HTTPS-Only Mode. Tests cover deployed proxies’ DNS and target-connection conventions, authentication, timeouts and unrecognized statuses.
 
