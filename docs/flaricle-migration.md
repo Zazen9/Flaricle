@@ -114,6 +114,8 @@ Disk cache restoration reads original and consolidated response headers in batch
 
 Live response headers also use Rust field offsets. The parser ignores malformed names and rejects a NUL in the value of a valid field before Gecko stores it. Gecko borrows the trimmed value and original name while applying the field, eliminating two temporary string assignments per accepted line. `LiveResponseFieldOwnership` covers input-buffer reuse and both rejection paths.
 
+Request and response header setters ask Rust how to apply each edit. The decision accounts for empty overrides, duplicate-field rules and whether the effective response shares storage with the original network field. Gecko applies the decision to its header array. The Rust test `edits_preserve_network_originals_and_empty_overrides` covers empty-value removal, retention, insertion, merging and replacement.
+
 HTTP transaction trailers use a Rust iterator that returns offsets for each Server-Timing field. Other trailer names bypass Gecko atom resolution. Gecko stores matching names and trimmed values in wire order. The Rust test `preserves_matching_fields_across_line_endings` covers mixed case, unrelated and malformed fields, binary values, and a final field without a newline.
 
 The request-head block parser shares the trailer parser’s field-offset representation. It accepts CR and CRLF delimiters, skips malformed names, and ignores an unterminated final line. The native `RequestHeaderBlockBoundaries` case covers these rules, duplicate merging, and reuse of the caller’s buffer. The current tree has no production caller of `ParseHeaderSet`, so this port carries no page-load performance claim.

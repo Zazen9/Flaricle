@@ -69,6 +69,66 @@ pub extern "C" fn rust_net_duplicate_header_action(
     duplicate_action(name, previous, incoming, network, merge)
 }
 
+#[repr(C)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum HeaderEdit {
+    Ignore,
+    Remove,
+    PreserveOriginal,
+    Insert,
+    Replace,
+    Merge,
+    SplitOriginal,
+}
+
+fn header_edit(
+    name: &[u8],
+    empty: bool,
+    merge: bool,
+    response_override: bool,
+    exists: bool,
+    shared_original: bool,
+) -> HeaderEdit {
+    use HeaderEdit::*;
+    if empty && name != b"X-Frame-Options" && !response_override {
+        return match (merge, exists, shared_original) {
+            (false, true, true) => PreserveOriginal,
+            (false, true, false) => Remove,
+            _ => Ignore,
+        };
+    }
+    if !exists {
+        return Insert;
+    }
+    // Only received duplicates compare field values.
+    match duplicate_action(name, &[], &[], false, merge) {
+        DuplicateHeaderAction::Merge => Merge,
+        DuplicateHeaderAction::Replace if shared_original => SplitOriginal,
+        DuplicateHeaderAction::Replace => Replace,
+        DuplicateHeaderAction::Ignore => Ignore,
+        _ => unreachable!("received-field action during a header edit"),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_header_edit(
+    name: &nsACString,
+    empty: bool,
+    merge: bool,
+    response_override: bool,
+    exists: bool,
+    shared_original: bool,
+) -> HeaderEdit {
+    header_edit(
+        name,
+        empty,
+        merge,
+        response_override,
+        exists,
+        shared_original,
+    )
+}
+
 fn merge_separator(
     name: &[u8],
     previous_empty: bool,
@@ -105,6 +165,27 @@ pub extern "C" fn rust_net_merge_header_value(
 mod tests {
     use super::*;
     use DuplicateHeaderAction::*;
+
+    #[test]
+    fn edits_preserve_network_originals_and_empty_overrides() {
+        use HeaderEdit as E;
+        let edit = |name: &[u8], merge, force, exists, original| {
+            header_edit(name, true, merge, force, exists, original)
+        };
+        assert_eq!(edit(b"Accept", false, false, false, false), E::Ignore);
+        assert_eq!(edit(b"Accept", false, false, true, false), E::Remove);
+        assert_eq!(
+            edit(b"Accept", false, false, true, true),
+            E::PreserveOriginal
+        );
+        assert_eq!(edit(b"Accept", true, false, true, true), E::Ignore);
+        assert_eq!(edit(b"Accept", false, true, true, true), E::SplitOriginal);
+        assert_eq!(edit(b"X-Frame-Options", true, false, true, true), E::Merge);
+        assert_eq!(
+            edit(b"X-Frame-Options", false, false, false, false),
+            E::Insert
+        );
+    }
 
     #[test]
     fn received_and_edited_headers() {

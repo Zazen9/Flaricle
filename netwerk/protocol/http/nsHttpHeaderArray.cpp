@@ -49,50 +49,45 @@ nsresult nsHttpHeaderArray::SetHeader(
   nsEntry* entry = nullptr;
   int32_t index = LookupEntry(header, &entry);
 
-  // If an empty value is received and we aren't merging headers discard it,
-  // unless we're overriding
-  if (value.IsEmpty() && header != nsHttp::X_Frame_Options &&
-      variety != eVarietyResponseOverride) {
-    if (!merge && entry) {
-      if (entry->variety == eVarietyResponseNetOriginalAndResponse) {
-        MOZ_ASSERT(variety == eVarietyResponse);
-        entry->variety = eVarietyResponseNetOriginal;
-      } else {
-        mHeaders.RemoveElementAt(index);
-      }
-    }
-    return NS_OK;
+  const auto edit = rust_net_header_edit(
+      &header.val(), value.IsEmpty(), merge, variety == eVarietyResponseOverride,
+      entry != nullptr,
+      entry && entry->variety == eVarietyResponseNetOriginalAndResponse);
+  switch (edit) {
+    case HeaderEdit::Ignore:
+      return NS_OK;
+    case HeaderEdit::Remove:
+      mHeaders.RemoveElementAt(index);
+      return NS_OK;
+    case HeaderEdit::PreserveOriginal:
+      MOZ_ASSERT(variety == eVarietyResponse);
+      entry->variety = eVarietyResponseNetOriginal;
+      return NS_OK;
+    default:
+      break;
   }
 
-  MOZ_ASSERT((variety == eVarietyRequestEnforceDefault) ||
-                 (!entry || variety != eVarietyRequestDefault),
+  MOZ_ASSERT(!entry || variety != eVarietyRequestDefault,
              "Cannot set default entry which overrides existing entry!");
-
-  // Set the variety to default if we are enforcing it.
   if (variety == eVarietyRequestEnforceDefault) {
     variety = eVarietyRequestDefault;
   }
-  if (!entry) {
-    return SetHeader_internal(header, headerName, value, variety);
-  }
-  const auto action = rust_net_duplicate_header_action(
-      &header.val(), &entry->value, &value, false, merge);
-  if (action == DuplicateHeaderAction::Merge) {
+  if (edit == HeaderEdit::Merge) {
     return MergeHeader(header, entry, value, variety);
   }
-  if (action == DuplicateHeaderAction::Replace) {
-    // Replace the existing string with the new value
-    if (entry->variety == eVarietyResponseNetOriginalAndResponse) {
-      MOZ_ASSERT(variety == eVarietyResponse ||
-                 variety == eVarietyResponseOverride);
-      entry->variety = eVarietyResponseNetOriginal;
-      return SetHeader_internal(header, headerName, value, variety);
-    }
+  if (edit == HeaderEdit::Replace) {
     entry->value = value;
     entry->variety = variety;
+    return NS_OK;
   }
-
-  return NS_OK;
+  if (edit == HeaderEdit::SplitOriginal) {
+    MOZ_ASSERT(variety == eVarietyResponse ||
+               variety == eVarietyResponseOverride);
+    entry->variety = eVarietyResponseNetOriginal;
+  } else {
+    MOZ_ASSERT(edit == HeaderEdit::Insert);
+  }
+  return SetHeader_internal(header, headerName, value, variety);
 }
 
 nsresult nsHttpHeaderArray::MergeHeader(const nsHttpAtom& header,

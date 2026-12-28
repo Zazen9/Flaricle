@@ -478,6 +478,27 @@ TEST(HttpFields, FlattenOnlyTransientFields)
   EXPECT_EQ(output, "prefixAccept: \r\ncOnNeCtIoN: close\r\n"_ns);
 }
 
+TEST(HttpFields, EditedResponseRetainsOriginal)
+{
+  for (bool overrideEmpty : {false, true}) {
+    nsHttpHeaderArray headers;
+    ASSERT_EQ(NS_OK, headers.SetHeaderFromNet(nsHttp::Accept, "aCcEpT"_ns,
+                                              "original"_ns, true));
+    const auto variety = overrideEmpty ? nsHttpHeaderArray::eVarietyResponseOverride
+                                       : nsHttpHeaderArray::eVarietyResponse;
+    ASSERT_EQ(NS_OK, headers.SetHeader(nsHttp::Accept, ""_ns, false, variety));
+    EXPECT_EQ(overrideEmpty, headers.HasHeader(nsHttp::Accept));
+    if (overrideEmpty) {
+      nsCString value;
+      ASSERT_EQ(NS_OK, headers.GetHeader(nsHttp::Accept, value));
+      EXPECT_TRUE(value.IsEmpty());
+    }
+    nsCString original;
+    headers.FlattenOriginalHeader(original);
+    EXPECT_EQ(original, "aCcEpT: original\r\n"_ns);
+  }
+}
+
 TEST(HttpFields, MergedHeaderValues)
 {
   for (const auto* name : {"Set-Cookie", "WWW-Authenticate",
