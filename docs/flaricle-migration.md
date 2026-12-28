@@ -112,6 +112,8 @@ Request heads and redirects use a shared Rust method classifier. Custom WebDAV m
 
 Disk cache restoration reads original and consolidated response headers in batches of up to 16 lines. Rust returns field offsets into the cache record. Gecko borrows the original names and values and applies complete lines in order. The native `CachedHeaderBatches` case checks multiple batches, the distinct handling of malformed names in each record, and preservation of complete fields before a truncated tail.
 
+Live response headers also use Rust field offsets. The parser ignores malformed names and rejects a NUL in the value of a valid field before Gecko stores it. Gecko borrows the trimmed value and original name while applying the field, eliminating two temporary string assignments per accepted line. `LiveResponseFieldOwnership` covers input-buffer reuse and both rejection paths.
+
 Failed proxy CONNECT responses use the Rust HTTP status module to select the Gecko error reported by HTTP channels, DNS-over-HTTPS and HTTPS-Only Mode. Tests cover deployed proxies’ DNS and target-connection conventions, authentication, timeouts and unrecognized statuses.
 
 Server-Timing headers and trailers use the Rust HTTP field parser to select each metric and its first duration and description. Gecko constructs the exposed timing objects and performs its existing duration conversion. The parser walks one metric at a time and avoids materializing nested parameter arrays.

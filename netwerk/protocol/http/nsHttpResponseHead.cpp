@@ -423,11 +423,18 @@ nsresult nsHttpResponseHead::ParseStatusLine_locked(const nsACString& line) {
 
 nsresult nsHttpResponseHead::ParseHeaderLine(const nsACString& line) {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
-  nsHttpAtom hdr;
-  nsAutoCString name, value;
-  if (NS_FAILED(nsHttpHeaderArray::ParseHeaderLine(line, &hdr, &name, &value)))
+  HttpHeaderLine field{};
+  nsresult rv = rust_net_parse_response_field(&line, &field);
+  if (NS_FAILED(rv) || !field.name_length) {
+    return rv;
+  }
+  const auto name = Substring(line, 0, field.name_length);
+  nsHttpAtom hdr = nsHttp::ResolveAtom(name);
+  if (!hdr) {
     return NS_OK;
-  return ApplyResponseField_locked(hdr, name, value, true);
+  }
+  return ApplyResponseField_locked(
+      hdr, name, Substring(line, field.value_start, field.value_length), true);
 }
 
 void nsHttpResponseHead::ParseContentTypeValue(const nsHttpAtom& aAtom,
@@ -460,12 +467,6 @@ void nsHttpResponseHead::ParseContentTypeValue(const nsHttpAtom& aAtom,
 nsresult nsHttpResponseHead::ApplyResponseField_locked(
     const nsHttpAtom& hdr, const nsACString& headerNameOriginal,
     const nsACString& val, bool originalFromNetHeaders) {
-  // reject the header if there are 0x00 bytes in the value.
-  // (see https://github.com/httpwg/http-core/issues/215 for details).
-  if (originalFromNetHeaders && val.FindChar('\0') >= 0) {
-    return NS_ERROR_DOM_INVALID_HEADER_VALUE;
-  }
-
   nsresult rv;
   if (originalFromNetHeaders) {
     rv = mHeaders.SetHeaderFromNet(hdr, headerNameOriginal, val, true);

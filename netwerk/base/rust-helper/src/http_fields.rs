@@ -61,6 +61,20 @@ pub extern "C" fn rust_net_parse_header_line(line: &nsACString) -> HttpHeaderLin
     header_line(line)
 }
 
+#[no_mangle]
+pub extern "C" fn rust_net_parse_response_field(
+    line: &nsACString,
+    field: &mut HttpHeaderLine,
+) -> nserror::nsresult {
+    *field = header_line(line);
+    // Wire responses reject NUL in values (httpwg/http-core issue 215).
+    // A malformed field name still causes the entire line to be ignored.
+    if field.name_length != 0 && line[field.value_start as usize..].contains(&0) {
+        return nserror::NS_ERROR_DOM_INVALID_HEADER_VALUE;
+    }
+    nserror::NS_OK
+}
+
 #[cfg(test)]
 mod header_line_tests {
     use super::header_line;

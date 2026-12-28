@@ -235,6 +235,21 @@ TEST(TestHttpResponseHead, MandatoryCacheValidation)
   EXPECT_TRUE(head.MustValidate());
 }
 
+TEST(TestHttpResponseHead, LiveResponseFieldOwnership)
+{
+  nsHttpResponseHead head;
+  ASSERT_EQ(NS_OK, head.ParseStatusLine("HTTP/1.1 200 OK"_ns));
+  nsAutoCString line("x-MiXeD:  first:value \t");
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine(line));
+  line.BeginWriting()[10] = 'X';
+  EXPECT_EQ(NS_OK, head.ParseHeaderLine("Bad Name: a\0b"_ns));
+  EXPECT_EQ(NS_ERROR_DOM_INVALID_HEADER_VALUE,
+            head.ParseHeaderLine("x-MiXeD: a\0b"_ns));
+  nsCString output;
+  head.Flatten(output, false);
+  EXPECT_EQ(output, "HTTP/1.1 200 OK\r\nx-MiXeD: first:value\r\n"_ns);
+}
+
 TEST(TestHttpResponseHead, ParseHeaderLineOutputContract)
 {
   nsAutoCString name, value;
