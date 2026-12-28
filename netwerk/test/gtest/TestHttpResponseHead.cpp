@@ -211,6 +211,58 @@ TEST(HttpFields, FindDelimitedToken)
   EXPECT_EQ(nsHttp::FindToken(emptyField, "", ","), emptyField + 2);
 }
 
+TEST(TestHttpResponseHead, FreshnessPrecedence)
+{
+  nsHttpResponseHead head;
+  uint32_t lifetime;
+  ASSERT_EQ(NS_OK, head.ParseStatusLine("HTTP/1.1 410 Gone"_ns));
+  ASSERT_EQ(NS_OK, head.ComputeFreshnessLifetime(&lifetime));
+  EXPECT_EQ(UINT32_MAX, lifetime);
+  ASSERT_EQ(NS_OK,
+            head.ParseHeaderLine("Date: Sun, 06 Nov 1994 08:49:37 GMT"_ns));
+  ASSERT_EQ(NS_OK,
+            head.ParseHeaderLine("Expires: Sun, 06 Nov 1994 08:50:37 GMT"_ns));
+  ASSERT_EQ(NS_OK, head.ComputeFreshnessLifetime(&lifetime));
+  EXPECT_EQ(60u, lifetime);
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Cache-Control: max-age=0"_ns));
+  ASSERT_EQ(NS_OK, head.ComputeFreshnessLifetime(&lifetime));
+  EXPECT_EQ(0u, lifetime);
+}
+
+TEST(TestHttpResponseHead, RedirectHeuristicFreshness)
+{
+  nsHttpResponseHead head;
+  uint32_t lifetime;
+  ASSERT_EQ(NS_OK, head.ParseStatusLine("HTTP/1.1 302 Found"_ns));
+  ASSERT_EQ(NS_OK,
+            head.ParseHeaderLine("Date: Sun, 06 Nov 1994 08:49:37 GMT"_ns));
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine(
+                       "Last-Modified: Sat, 06 Nov 1993 08:49:37 GMT"_ns));
+  ASSERT_EQ(NS_OK, head.ComputeFreshnessLifetime(&lifetime));
+  EXPECT_EQ(0u, lifetime);
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Cache-Control: private"_ns));
+  ASSERT_EQ(NS_OK, head.ComputeFreshnessLifetime(&lifetime));
+  EXPECT_EQ(7u * 24 * 60 * 60, lifetime);
+}
+
+TEST(TestHttpResponseHead, CacheAgeAndStaleWindow)
+{
+  nsHttpResponseHead head;
+  uint32_t age;
+  ASSERT_EQ(NS_OK, head.ParseHeaderLine("Age: 50"_ns));
+  ASSERT_EQ(NS_OK, head.ComputeCurrentAge(100, 110, &age));
+  EXPECT_EQ(50u, age);
+  ASSERT_EQ(NS_OK, head.ComputeCurrentAge(100, 90, &age));
+  EXPECT_EQ(60u, age);
+  EXPECT_FALSE(head.StaleWhileRevalidate(100, 100));
+  ASSERT_EQ(NS_OK,
+            head.ParseHeaderLine("Cache-Control: stale-while-revalidate=5"_ns));
+  EXPECT_TRUE(head.StaleWhileRevalidate(105, 100));
+  EXPECT_FALSE(head.StaleWhileRevalidate(106, 100));
+  EXPECT_TRUE(head.StaleWhileRevalidate(UINT32_MAX, UINT32_MAX - 1));
+  EXPECT_FALSE(head.StaleWhileRevalidate(1, 0));
+}
+
 TEST(ContentTypeParsing, CommentHandling1)
 {
   bool dummy;

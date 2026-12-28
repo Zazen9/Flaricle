@@ -90,6 +90,8 @@ Alt-Svc and Server-Timing parameter lists now use Rust for quote-aware list boun
 
 Cache-Control directive parsing for HTTP requests and responses runs in `netwerk_helper`. The Rust parser borrows the header bytes and returns directive flags and optional 32-bit lifetimes. Gecko’s existing accessors retain the distinction between an absent lifetime and an explicit zero. The `TestCacheControlParser` suite covers repeated directives, overflow, quoted lists and partial results after malformed input.
 
+Response age, freshness lifetime and stale-while-revalidate window arithmetic run in Rust. Gecko retains the response lock, header date parsing and the clock. Explicit max-age bypasses date parsing, and the Last-Modified header is read only when a heuristic is needed. The native `TestHttpResponseHead` suite covers directive precedence, redirect eligibility, the one-week cap and stale-window boundaries.
+
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |

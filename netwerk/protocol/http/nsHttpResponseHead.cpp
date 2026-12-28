@@ -8,11 +8,12 @@
 #include <algorithm>
 
 #include "CacheControlParser.h"
-#include "mozilla/Tokenizer.h"
 #include "HttpLog.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/TextUtils.h"
+#include "mozilla/Tokenizer.h"
 #include "mozilla/dom/MimeType.h"
+#include "mozilla/net/rust_helper.h"
 #include "nsCRT.h"
 #include "nsIHttpHeaderVisitor.h"
 #include "nsPrintfCString.h"
@@ -580,16 +581,6 @@ nsresult nsHttpResponseHead::ComputeCurrentAge(uint32_t now,
                                                uint32_t* result) {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
   uint32_t dateValue;
-  uint32_t ageValue;
-
-  *result = 0;
-
-  if (requestTime > now) {
-    // for calculation purposes lets not allow the request to happen in the
-    // future
-    requestTime = now;
-  }
-
   if (NS_FAILED(GetDateValue_locked(&dateValue))) {
     LOG(
         ("nsHttpResponseHead::ComputeCurrentAge [this=%p] "
@@ -600,16 +591,11 @@ nsresult nsHttpResponseHead::ComputeCurrentAge(uint32_t now,
     dateValue = now;
   }
 
-  // Compute apparent age
-  if (now > dateValue) *result = now - dateValue;
-
-  // Compute corrected received age
-  if (NS_SUCCEEDED(GetAgeValue_locked(&ageValue))) {
-    *result = std::max(*result, ageValue);
+  uint32_t ageValue = 0;
+  if (NS_FAILED(GetAgeValue_locked(&ageValue))) {
+    ageValue = 0;
   }
-
-  // Compute current age
-  *result += (now - requestTime);
+  *result = rust_net_cache_current_age(now, requestTime, dateValue, ageValue);
   return NS_OK;
 }
 
@@ -639,65 +625,19 @@ nsresult nsHttpResponseHead::ComputeFreshnessLifetime(uint32_t* result) {
     date = NowInSeconds();  // synthesize a date header if none exists
   }
 
-  // Try HTTP/1.0 style expires header...
-  if (NS_SUCCEEDED(GetExpiresValue_locked(&date2))) {
-    if (date2 > date) *result = date2 - date;
-    // the Expires header can specify a date in the past.
-    return NS_OK;
+  const bool hasExpires = NS_SUCCEEDED(GetExpiresValue_locked(&date2));
+  const auto freshness =
+      rust_net_cache_freshness(date, hasExpires ? &date2 : nullptr, mStatus,
+                               mCacheControlPublic || mCacheControlPrivate);
+  *result = freshness.seconds;
+  if (freshness.needs_last_modified &&
+      NS_SUCCEEDED(GetLastModifiedValue_locked(&date2))) {
+    *result = rust_net_cache_modified_lifetime(date, date2);
   }
-
-  // These responses can be cached indefinitely.
-  if (mStatus == 410) {
-    LOG(
-        ("nsHttpResponseHead::ComputeFreshnessLifetime [this = %p] "
-         "Assign an infinite heuristic lifetime\n",
-         this));
-    *result = uint32_t(-1);
-    return NS_OK;
-  }
-
-  if (mStatus >= 400) {
-    LOG(
-        ("nsHttpResponseHead::ComputeFreshnessLifetime [this = %p] "
-         "Do not calculate heuristic max-age for most responses >= 400\n",
-         this));
-    return NS_OK;
-  }
-
-  // From RFC 9111 Section 4.2.2
-  // (https://www.rfc-editor.org/rfc/rfc9111.html#name-calculating-heuristic-fresh),
-  // heuristics can only be used on responses without explicit freshness whose
-  // status codes are defined as cacheable by default, and those responses
-  // without explicit freshness that have been marked as explicitly cacheable.
-  // Note that |MustValidate| handled most of non-cacheable status codes.
-  if ((mStatus == 302 || mStatus == 303 || mStatus == 304 || mStatus == 307) &&
-      !mCacheControlPublic && !mCacheControlPrivate) {
-    LOG((
-        "nsHttpResponseHead::ComputeFreshnessLifetime [this = %p] "
-        "Do not calculate heuristic max-age for non-cacheable status code %u\n",
-        this, unsigned(mStatus)));
-    return NS_OK;
-  }
-
-  // Fallback on heuristic using last modified header...
-  if (NS_SUCCEEDED(GetLastModifiedValue_locked(&date2))) {
-    LOG(("using last-modified to determine freshness-lifetime\n"));
-    LOG(("last-modified = %u, date = %u\n", date2, date));
-    if (date2 <= date) {
-      // this only makes sense if last-modified is actually in the past
-      *result = (date - date2) / 10;
-      const uint32_t kOneWeek = 60 * 60 * 24 * 7;
-      *result = std::min(kOneWeek, *result);
-      return NS_OK;
-    }
-  }
-
   LOG(
-      ("nsHttpResponseHead::ComputeFreshnessLifetime [this = %p] "
-       "Insufficient information to compute a non-zero freshness "
-       "lifetime!\n",
-       this));
-
+      ("nsHttpResponseHead::ComputeFreshnessLifetime [this=%p] "
+       "freshness lifetime=%u seconds\n",
+       this, *result));
   return NS_OK;
 }
 
@@ -781,20 +721,10 @@ bool nsHttpResponseHead::StaleWhileRevalidate(uint32_t now,
                                               uint32_t expiration) {
   RecursiveMutexAutoLock monitor(mRecursiveMutex);
 
-  if (expiration <= 0 || !mCacheControlStaleWhileRevalidateSet) {
-    return false;
-  }
-
-  // 'expiration' is the expiration time (an absolute unit), the swr window
-  // extends the expiration time.
-  CheckedInt<uint32_t> stallValidUntil = expiration;
-  stallValidUntil += mCacheControlStaleWhileRevalidate;
-  if (!stallValidUntil.isValid()) {
-    // overflow means an indefinite stale window
-    return true;
-  }
-
-  return now <= stallValidUntil.value();
+  return rust_net_cache_stale_window(
+      now, expiration, mCacheControlStaleWhileRevalidateSet
+                           ? &mCacheControlStaleWhileRevalidate
+                           : nullptr);
 }
 
 bool nsHttpResponseHead::IsResumable() {
