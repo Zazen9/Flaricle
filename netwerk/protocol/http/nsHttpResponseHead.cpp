@@ -347,24 +347,21 @@ nsresult nsHttpResponseHead::ParseCachedLines_locked(const nsACString& block,
   uint32_t offset = 0;
   for (;;) {
     const auto batch = rust_net_cached_fields(&block, offset, original);
+    if (!original && offset == 0 && batch.next != 0) {
+      (void)ParseStatusLine_locked(Substring(block, 0, batch.status_length));
+    }
+    offset = batch.next;
     for (uint32_t i = 0; i < batch.count; ++i) {
       const auto& line = batch.lines[i];
-      const uint32_t start = offset;
-      offset += line.length + 2;
-      if (!original && start == 0) {
-        (void)ParseStatusLine_locked(Substring(block, start, line.length));
-        continue;
-      }
       const auto& field = line.field;
-      const auto name = Substring(block, start, field.name_length);
-      const nsHttpAtom atom =
-          field.name_length ? nsHttp::ResolveAtom(name) : nsHttpAtom();
+      const auto name = Substring(block, line.start, field.name_length);
+      const nsHttpAtom atom = nsHttp::ResolveAtom(name);
       if (!atom) {
         if (original) return NS_OK;
         continue;
       }
       const auto value =
-          Substring(block, start + field.value_start, field.value_length);
+          Substring(block, line.start + field.value_start, field.value_length);
       if (original) {
         nsresult rv = mHeaders.SetResponseHeaderFromCache(
             atom, name, value, nsHttpHeaderArray::eVarietyResponseNetOriginal);
@@ -374,7 +371,7 @@ nsresult nsHttpResponseHead::ParseCachedLines_locked(const nsACString& block,
       }
     }
     if (batch.state == CachedLineState::End) {
-      return !original && offset == 0 ? NS_ERROR_UNEXPECTED : NS_OK;
+      return NS_OK;
     }
     if (batch.state == CachedLineState::Incomplete) return NS_ERROR_UNEXPECTED;
   }

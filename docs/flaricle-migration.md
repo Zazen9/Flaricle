@@ -110,7 +110,7 @@ Request and response heads append their start lines through Rust. The request wr
 
 Request heads and redirects use a shared Rust method classifier. Custom WebDAV methods retain their existing safe-method handling. Redirect policy returns both the method rewrite and body-header decision, including their distinct behavior for a 303 response to GET.
 
-Disk cache restoration reads original and consolidated response headers in batches of up to 16 lines. Rust returns field offsets into the cache record. Gecko borrows the original names and values and applies complete lines in order. The native `CachedHeaderBatches` case checks multiple batches, the distinct handling of malformed names in each record, and preservation of complete fields before a truncated tail.
+Disk cache restoration reads original and consolidated response headers in batches of up to 16 valid fields. Rust advances the cursor, identifies the status line, stops at a malformed original field, and skips malformed effective fields. Rust returns field offsets into the cache record. Gecko borrows the original names and values and applies complete lines in order. The native `CachedHeaderBatches` case checks multiple batches, the distinct handling of malformed names in each record, and preservation of complete fields before a truncated tail.
 
 Live response headers also use Rust field offsets. The parser ignores malformed names and rejects a NUL in the value of a valid field before Gecko stores it. Gecko borrows the trimmed value and original name while applying the field, eliminating two temporary string assignments per accepted line. `LiveResponseFieldOwnership` covers input-buffer reuse and both rejection paths.
 

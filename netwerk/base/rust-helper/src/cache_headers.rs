@@ -39,7 +39,7 @@ fn cached_line(bytes: &[u8]) -> CachedHeaderLine {
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct CachedField {
-    length: u32,
+    start: u32,
     field: HttpHeaderLine,
 }
 
@@ -47,6 +47,8 @@ pub struct CachedField {
 pub struct CachedFieldBatch {
     lines: [CachedField; 16],
     count: u32,
+    next: u32,
+    status_length: u32,
     state: CachedLineState,
 }
 
@@ -57,25 +59,47 @@ pub extern "C" fn rust_net_cached_fields(
     start: u32,
     original: bool,
 ) -> CachedFieldBatch {
+    cached_fields(block, start, original)
+}
+
+fn cached_fields(block: &[u8], start: u32, original: bool) -> CachedFieldBatch {
     let mut batch = CachedFieldBatch {
         lines: [CachedField::default(); 16],
         count: 0,
+        next: start,
+        status_length: 0,
         state: CachedLineState::Line,
     };
-    let mut offset = start as usize;
-    for slot in &mut batch.lines {
-        let remaining = &block[offset..];
+    while (batch.count as usize) < batch.lines.len() {
+        let offset = batch.next;
+        let remaining = &block[offset as usize..];
         let line = cached_line(remaining);
         if line.state != CachedLineState::Line {
-            batch.state = line.state;
+            batch.state = if !original && offset == 0 {
+                CachedLineState::Incomplete
+            } else {
+                line.state
+            };
             break;
         }
-        slot.length = line.length;
-        if original || offset != 0 {
-            slot.field = header_line(&remaining[..line.length as usize]);
+        batch.next += line.length + 2;
+        if !original && offset == 0 {
+            batch.status_length = line.length;
+            continue;
         }
+        let field = header_line(&remaining[..line.length as usize]);
+        if field.name_length == 0 {
+            if original {
+                batch.state = CachedLineState::End;
+                break;
+            }
+            continue;
+        }
+        batch.lines[batch.count as usize] = CachedField {
+            start: offset,
+            field,
+        };
         batch.count += 1;
-        offset += line.length as usize + 2;
     }
     batch
 }
@@ -110,6 +134,24 @@ pub extern "C" fn rust_net_can_update_cached_header(name: &nsACString) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_records_have_distinct_malformed_field_rules() {
+        let block = b"S\r\nBad Name: x\r\nx: y\r\npartial";
+        let effective = cached_fields(block, 0, false);
+        assert_eq!(effective.status_length, 1);
+        assert_eq!(effective.count, 1);
+        assert_eq!(&block[effective.lines[0].start as usize..][..4], b"x: y");
+        assert_eq!(effective.state, CachedLineState::Incomplete);
+        let originals = cached_fields(block, 3, true);
+        assert_eq!(originals.count, 0);
+        assert_eq!(originals.state, CachedLineState::End);
+        assert_eq!(
+            cached_fields(b"", 0, false).state,
+            CachedLineState::Incomplete
+        );
+        assert_eq!(cached_fields(b"", 0, true).state, CachedLineState::End);
+    }
 
     #[test]
     fn canonical_http_dates() {

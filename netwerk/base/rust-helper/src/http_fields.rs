@@ -26,7 +26,7 @@ fn token_symbol(b: u8) -> bool {
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct HttpHeaderLine {
-    name_length: u32,
+    pub(crate) name_length: u32,
     value_start: u32,
     value_length: u32,
 }
