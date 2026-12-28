@@ -2,19 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/**
- * @typedef {object} TabGroupIntegrityCounts
- * @property {Record<string, number>} checked
- *   How many groups, or tabs with a group id, were looked at, by area. Labels
- *   match session_restore.tab_group_integrity_checked.
- * @property {Record<string, number>} problems
- *   How many broken references were found, by kind. Labels match
- *   session_restore.tab_group_integrity_problems.
- */
-
 class TabGroupIntegrityCheck {
-  /** @type {Record<string, number>} */
-  checked = {};
   /** @type {Record<string, number>} */
   problems = {};
 
@@ -36,25 +24,24 @@ class TabGroupIntegrityCheck {
       savedGroups = (state.savedGroups ?? []).filter(group => {
         const isObject = !!group && typeof group == "object";
         if (!isObject) {
-          this.#count(this.problems, "saved_group_not_object");
+          this.#count("saved_group_not_object");
         }
         return isObject;
       });
 
       for (const group of savedGroups) {
-        this.#count(this.checked, "saved_group");
         if (!group.tabs?.length) {
-          this.#count(this.problems, "saved_group_without_tabs");
+          this.#count("saved_group_without_tabs");
         }
       }
     } catch {
-      this.#count(this.problems, "saved_groups_check_failed");
+      this.#count("saved_groups_check_failed");
     }
 
     try {
       this.#checkRestoreFlags(savedGroups, state.lastSessionState);
     } catch {
-      this.#count(this.problems, "last_session_check_failed");
+      this.#count("last_session_check_failed");
     }
   }
 
@@ -70,26 +57,25 @@ class TabGroupIntegrityCheck {
    */
   #checkEach(list, failedLabel, check) {
     if (list != null && !Array.isArray(list)) {
-      this.#count(this.problems, failedLabel);
+      this.#count(failedLabel);
       return;
     }
     for (const item of list ?? []) {
       try {
         check(item);
       } catch {
-        this.#count(this.problems, failedLabel);
+        this.#count(failedLabel);
       }
     }
   }
 
   /**
-   * @param {Record<string, number>} counts
    * @param {string} label
    * @param {number} [amount]
    */
-  #count(counts, label, amount = 1) {
+  #count(label, amount = 1) {
     if (amount) {
-      counts[label] = (counts[label] ?? 0) + amount;
+      this.problems[label] = (this.problems[label] ?? 0) + amount;
     }
   }
 
@@ -106,17 +92,14 @@ class TabGroupIntegrityCheck {
     const groups = this.#groupsOf(win);
     const groupIds = new Set(groups.map(group => group?.id));
     const referencedGroupIds = new Set();
-    let groupedTabs = 0;
     let tabsMissingGroup = 0;
     let groupsWithoutTabs = 0;
-    let closedGroups = 0;
     let closedGroupsWithoutTabs = 0;
 
     for (const tab of win.tabs ?? []) {
       if (!tab?.groupId) {
         continue;
       }
-      groupedTabs++;
       referencedGroupIds.add(tab.groupId);
       if (!groupIds.has(tab.groupId)) {
         tabsMissingGroup++;
@@ -130,22 +113,14 @@ class TabGroupIntegrityCheck {
     }
 
     for (const group of win.closedGroups ?? []) {
-      closedGroups++;
       if (!group?.tabs?.length) {
         closedGroupsWithoutTabs++;
       }
     }
 
-    this.#count(this.checked, `${area}_grouped_tab`, groupedTabs);
-    this.#count(this.checked, `${area}_group`, groups.length);
-    this.#count(this.problems, `${area}_tab_missing_group`, tabsMissingGroup);
-    this.#count(this.problems, `${area}_group_without_tabs`, groupsWithoutTabs);
-    this.#count(this.checked, "closed_group", closedGroups);
-    this.#count(
-      this.problems,
-      "closed_group_without_tabs",
-      closedGroupsWithoutTabs
-    );
+    this.#count(`${area}_tab_missing_group`, tabsMissingGroup);
+    this.#count(`${area}_group_without_tabs`, groupsWithoutTabs);
+    this.#count("closed_group_without_tabs", closedGroupsWithoutTabs);
   }
 
   /**
@@ -172,7 +147,7 @@ class TabGroupIntegrityCheck {
 
     for (const group of savedGroups) {
       if (group.removeAfterRestore && !lastSessionGroupIds.has(group.id)) {
-        this.#count(this.problems, "saved_group_stale_restore_flag");
+        this.#count("saved_group_stale_restore_flag");
       }
     }
   }
@@ -196,10 +171,9 @@ export const TabGroupIntegrity = {
    *
    * @param {object} state
    *   Session state as read from disk.
-   * @returns {TabGroupIntegrityCounts}
+   * @returns {Record<string, number>} Problem counts by kind.
    */
   check(state) {
-    const { checked, problems } = new TabGroupIntegrityCheck(state);
-    return { checked, problems };
+    return new TabGroupIntegrityCheck(state).problems;
   },
 };

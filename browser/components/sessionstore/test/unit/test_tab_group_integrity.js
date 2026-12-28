@@ -16,7 +16,7 @@ function group(id, extra = {}) {
 }
 
 add_task(function test_consistent_state_has_no_problems() {
-  let { checked, problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [
       {
         tabs: [tab(), tab("g1"), tab("g1")],
@@ -29,22 +29,10 @@ add_task(function test_consistent_state_has_no_problems() {
   });
 
   Assert.deepEqual(problems, {}, "no problems are reported");
-  Assert.deepEqual(
-    checked,
-    {
-      open_window_grouped_tab: 2,
-      open_window_group: 1,
-      closed_group: 1,
-      closed_window_grouped_tab: 1,
-      closed_window_group: 1,
-      saved_group: 1,
-    },
-    "every group and grouped tab is counted"
-  );
 });
 
 add_task(function test_broken_window_references() {
-  let { problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [{ tabs: [tab("missing")], groups: [group("empty")] }],
     _closedWindows: [
       { tabs: [tab("missing"), tab("missing")], groups: [group("empty")] },
@@ -60,7 +48,7 @@ add_task(function test_broken_window_references() {
 });
 
 add_task(function test_empty_and_invalid_groups() {
-  let { checked, problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [{ tabs: [], closedGroups: [group("c1", { tabs: [] })] }],
     savedGroups: [group("s1", { tabs: [] }), group("s2"), null, "bogus"],
   });
@@ -70,18 +58,14 @@ add_task(function test_empty_and_invalid_groups() {
     saved_group_without_tabs: 2,
     saved_group_not_object: 2,
   });
-  Assert.equal(checked.saved_group, 2, "only group objects are checked");
 });
 
 add_task(function test_session_without_groups() {
-  Assert.deepEqual(TabGroupIntegrity.check({ windows: [{ tabs: [tab()] }] }), {
-    checked: {},
-    problems: {},
-  });
+  Assert.deepEqual(TabGroupIntegrity.check({ windows: [{ tabs: [tab()] }] }), {});
 });
 
 add_task(function test_restore_flag_matching_last_session_is_not_stale() {
-  let { problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [],
     savedGroups: [group("g1", { tabs: [{}], removeAfterRestore: true })],
     lastSessionState: {
@@ -93,7 +77,7 @@ add_task(function test_restore_flag_matching_last_session_is_not_stale() {
 });
 
 add_task(function test_stale_restore_flags() {
-  let { problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [],
     savedGroups: [
       group("saved-in-last-session", { tabs: [{}], removeAfterRestore: true }),
@@ -108,7 +92,7 @@ add_task(function test_stale_restore_flags() {
 });
 
 add_task(function test_restore_flag_without_last_session_is_not_counted() {
-  let { problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [],
     savedGroups: [group("g1", { tabs: [{}], removeAfterRestore: true })],
   });
@@ -121,7 +105,7 @@ add_task(function test_restore_flag_without_last_session_is_not_counted() {
 });
 
 add_task(function test_malformed_entries_do_not_stop_the_check() {
-  let { checked, problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [null, { tabs: 5 }, { tabs: [tab("missing")], groups: [] }],
     _closedWindows: "bogus",
     savedGroups: { not: "a list" },
@@ -139,11 +123,10 @@ add_task(function test_malformed_entries_do_not_stop_the_check() {
     },
     "each malformed part is counted, and the well-formed window is still checked"
   );
-  Assert.deepEqual(checked, { open_window_grouped_tab: 1 });
 });
 
 add_task(function test_failed_window_adds_no_partial_counts() {
-  let { checked, problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [
       { tabs: [tab("g1")], groups: [group("g1")], closedGroups: 5 },
       {
@@ -158,15 +141,10 @@ add_task(function test_failed_window_adds_no_partial_counts() {
     open_window_check_failed: 1,
     closed_group_without_tabs: 1,
   });
-  Assert.deepEqual(
-    checked,
-    { open_window_grouped_tab: 1, open_window_group: 1, closed_group: 1 },
-    "only the window that could be checked is counted"
-  );
 });
 
 add_task(function test_last_session_groups_not_a_list_fails_check() {
-  let { problems } = TabGroupIntegrity.check({
+  let problems = TabGroupIntegrity.check({
     windows: [],
     savedGroups: [group("g1", { tabs: [{}], removeAfterRestore: true })],
     lastSessionState: { windows: [{ groups: "bogus" }] },

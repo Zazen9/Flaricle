@@ -192,7 +192,7 @@ class _SessionStartup {
     }
 
     lazy.TabState.upgradeLegacyUrlbarOverrideInSession(this.#initialState);
-    this.#recordTabGroupIntegrity(this.#initialState);
+    this.#warnOnTabGroupProblems(this.#initialState);
 
     let isAutomaticRestoreEnabled = this.isAutomaticRestoreEnabled();
     lazy.sessionStoreLogger.debug(
@@ -287,15 +287,9 @@ class _SessionStartup {
    *
    * @param {object} state
    */
-  #recordTabGroupIntegrity(state) {
+  #warnOnTabGroupProblems(state) {
     try {
-      let { checked, problems } = lazy.TabGroupIntegrity.check(state);
-      for (let [label, count] of Object.entries(checked)) {
-        Glean.sessionRestore.tabGroupIntegrityChecked[label].add(count);
-      }
-      for (let [label, count] of Object.entries(problems)) {
-        Glean.sessionRestore.tabGroupIntegrityProblems[label].add(count);
-      }
+      let problems = lazy.TabGroupIntegrity.check(state);
       if (Object.keys(problems).length) {
         lazy.sessionStoreLogger.warn("Tab group integrity problems", problems);
       }

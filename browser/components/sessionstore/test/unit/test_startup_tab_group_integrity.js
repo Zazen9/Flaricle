@@ -1,17 +1,13 @@
 /* Any copyright is dedicated to the Public Domain.
    http://creativecommons.org/publicdomain/zero/1.0/ */
 
-// Ensures SessionStartup records every tab group integrity label for the
-// session it reads, including lastSessionState, which a deferred startup
-// discards. A label missing from metrics.yaml would be counted as __other__.
-
 "use strict";
 
 function tab(groupId) {
   return { entries: [], groupId };
 }
 
-add_task(async function test_startup_records_every_tab_group_integrity_label() {
+add_task(async function test_grouped_session_stays_private() {
   do_get_profile();
   // Not restoring automatically makes this a deferred startup.
   Services.prefs.setIntPref("browser.startup.page", 1);
@@ -73,39 +69,39 @@ add_task(async function test_startup_records_every_tab_group_integrity_label() {
     },
   });
 
-  let expectedChecked = {
-    open_window_group: 2,
-    open_window_grouped_tab: 3,
-    closed_window_group: 2,
-    closed_window_grouped_tab: 3,
-    closed_group: 1,
-    saved_group: 2,
-    __other__: null,
-  };
-  for (let [label, count] of Object.entries(expectedChecked)) {
+  Assert.equal(SessionStartup.state.windows[0].tabs[0].groupId, "open");
+  Assert.ok(!("lastSessionState" in SessionStartup.state));
+
+  for (let label of [
+    "open_window_group",
+    "open_window_grouped_tab",
+    "closed_window_group",
+    "closed_window_grouped_tab",
+    "closed_group",
+    "saved_group",
+    "__other__",
+  ]) {
     Assert.equal(
       Glean.sessionRestore.tabGroupIntegrityChecked[label].testGetValue(),
-      count,
+      null,
       `tab_group_integrity_checked.${label}`
     );
   }
 
-  let expectedProblems = {
-    open_window_group_without_tabs: 1,
-    open_window_tab_missing_group: 1,
-    closed_window_group_without_tabs: 1,
-    closed_window_tab_missing_group: 1,
-    closed_group_without_tabs: 1,
-    saved_group_without_tabs: 1,
-    saved_group_not_object: 1,
-    // lastSessionState is checked before a deferred startup discards it.
-    saved_group_stale_restore_flag: 1,
-    __other__: null,
-  };
-  for (let [label, count] of Object.entries(expectedProblems)) {
+  for (let label of [
+    "open_window_group_without_tabs",
+    "open_window_tab_missing_group",
+    "closed_window_group_without_tabs",
+    "closed_window_tab_missing_group",
+    "closed_group_without_tabs",
+    "saved_group_without_tabs",
+    "saved_group_not_object",
+    "saved_group_stale_restore_flag",
+    "__other__",
+  ]) {
     Assert.equal(
       Glean.sessionRestore.tabGroupIntegrityProblems[label].testGetValue(),
-      count,
+      null,
       `tab_group_integrity_problems.${label}`
     );
   }
