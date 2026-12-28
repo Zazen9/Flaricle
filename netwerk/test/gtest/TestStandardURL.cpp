@@ -79,6 +79,23 @@ TEST(TestStandardURL, Simple)
   ASSERT_TRUE(out == "some-book-mark"_ns);
 }
 
+TEST(TestStandardURL, FilterAndEscapeURI)
+{
+  const auto& mask = ASCIIMask::MaskCRLFTab();
+  const auto flags = esc_FilePath | esc_AlwaysCopy;
+  nsAutoCString result("stale");
+  nsAutoCString expected;
+  ASSERT_EQ(NS_EscapeAndFilterURL("a b\t\0\xffz"_ns, flags, &mask, expected,
+                                  fallible),
+            NS_OK);
+  ASSERT_EQ(net_FilterAndEscapeURI("\0 \ra b\t\0\xffz\x1f "_ns, flags, mask,
+                                   result),
+            NS_OK);
+  EXPECT_EQ(result, expected);
+  ASSERT_EQ(net_FilterAndEscapeURI("\0\x1f "_ns, flags, mask, result), NS_OK);
+  EXPECT_TRUE(result.IsEmpty());
+}
+
 TEST(TestStandardURL, FilterURIString)
 {
   nsCString result("previous"_ns);

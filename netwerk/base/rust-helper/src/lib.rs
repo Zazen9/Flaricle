@@ -338,12 +338,25 @@ fn is_url_tab_or_newline(byte: u8) -> bool {
     matches!(byte, b'\r' | b'\n' | b'\t')
 }
 
+fn trimmed_uri_range(input: &[u8]) -> std::ops::Range<usize> {
+    let start = input.iter().position(|&b| b > b' ').unwrap_or(input.len());
+    let end = input[start..]
+        .iter()
+        .rposition(|&b| b > b' ')
+        .map_or(start, |i| start + i + 1);
+    start..end
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_trim_uri(input: &nsACString, length: &mut u32) -> u32 {
+    let range = trimmed_uri_range(input);
+    *length = range.len() as u32;
+    range.start as u32
+}
+
 #[no_mangle]
 pub extern "C" fn rust_net_filter_uri_string(input: &nsACString, result: &mut nsACString) {
-    let start = input.iter().position(|&b| b > b' ').unwrap_or(input.len());
-    let tail = &input[start..];
-    let end = tail.iter().rposition(|&b| b > b' ').map_or(0, |i| i + 1);
-    let trimmed = &tail[..end];
+    let trimmed = &input[trimmed_uri_range(input)];
     let Some(mut write) = trimmed.iter().position(|&b| is_url_tab_or_newline(b)) else {
         if trimmed.len() == input.len() {
             result.assign(input);

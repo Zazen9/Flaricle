@@ -5,7 +5,6 @@
 #include "nsURLHelper.h"
 
 #include <algorithm>
-#include <iterator>
 
 #include "mozilla/AppShutdown.h"
 #include "mozilla/CompactPair.h"
@@ -390,19 +389,9 @@ nsresult net_FilterAndEscapeURI(const nsACString& aInput, uint32_t aFlags,
                                 nsACString& aResult) {
   aResult.Truncate();
 
-  const auto* start = aInput.BeginReading();
-  const auto* end = aInput.EndReading();
-
-  // Trim off leading and trailing invalid chars.
-  auto charFilter = [](char c) { return static_cast<uint8_t>(c) > 0x20; };
-  const auto* newStart = std::find_if(start, end, charFilter);
-  const auto* newEnd =
-      std::find_if(std::reverse_iterator<decltype(end)>(end),
-                   std::reverse_iterator<decltype(newStart)>(newStart),
-                   charFilter)
-          .base();
-
-  return NS_EscapeAndFilterURL(Substring(newStart, newEnd), aFlags,
+  uint32_t length;
+  const uint32_t start = mozilla::net::rust_net_trim_uri(&aInput, &length);
+  return NS_EscapeAndFilterURL(Substring(aInput, start, length), aFlags,
                                &aFilterMask, aResult, fallible);
 }
 
