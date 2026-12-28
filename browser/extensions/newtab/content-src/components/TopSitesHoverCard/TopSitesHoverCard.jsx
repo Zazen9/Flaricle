@@ -4,7 +4,7 @@
 
 import { ReactReduxContext, useSelector } from "react-redux";
 import { HOVER_CARD_CONTENT } from "content-src/components/TopSitesHoverCard/hover-card-content";
-import { isWebNotificationsEnabled } from "content-src/lib/web-notification-match.mjs";
+import { isWebNotificationsEnabled } from "content-src/lib/web-notification-match";
 import React from "react";
 
 /**

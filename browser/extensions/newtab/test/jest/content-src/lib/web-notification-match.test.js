@@ -7,7 +7,7 @@ import {
   isWebNotificationsEnabled,
   notificationKeyForUrl,
   originFromUrl,
-} from "content-src/lib/web-notification-match.mjs";
+} from "content-src/lib/web-notification-match";
 
 describe("web-notification-match", () => {
   describe("originFromUrl", () => {
@@ -75,6 +75,14 @@ describe("web-notification-match", () => {
       expect(first).toBe(
         getNotificationIdsForUrl(state, "https://other.example")
       );
+    });
+    it("keeps IDs in Redux and isolates aliases by scheme and port", () => {
+      expect(getNotificationIdsForUrl(state, "https://gmail.com")).toBe(
+        state.WebNotifications.byOrigin["https://mail.google.com"]
+      );
+      for (const url of ["http://gmail.com", "https://gmail.com:8443"]) {
+        expect(getNotificationIdsForUrl(state, url)).toEqual([]);
+      }
     });
     it("returns empty for a non-http(s) url", () => {
       expect(getNotificationIdsForUrl(state, "about:newtab")).toEqual([]);

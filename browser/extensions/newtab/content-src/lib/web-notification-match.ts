@@ -17,13 +17,12 @@ const ORIGIN_ALIASES = new Map([
 
 // Stable reference so selectors don't return a fresh array on every store
 // update for sites with no notifications.
-const EMPTY_IDS = Object.freeze([]);
+const EMPTY_IDS: readonly string[] = Object.freeze([]);
 
 /**
- * @param {string} url
- * @returns {?string} The http(s) origin, or null for other schemes / bad input.
+ * The HTTP(S) origin, or null for other schemes and invalid input.
  */
-export function originFromUrl(url) {
+export function originFromUrl(url: string): string | null {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -39,11 +38,8 @@ export function originFromUrl(url) {
  * The origin a tile's notifications are stored under, resolving known apex
  * aliases. Unknown origins pass through unchanged, so the worst case is an
  * exact-match miss, never a wrong-app match.
- *
- * @param {string} url
- * @returns {?string}
  */
-export function notificationKeyForUrl(url) {
+export function notificationKeyForUrl(url: string): string | null {
   const siteOrigin = originFromUrl(url);
   if (!siteOrigin) {
     return null;
@@ -53,12 +49,15 @@ export function notificationKeyForUrl(url) {
 
 /**
  * The stored notification ids for the site a tile points at.
- *
- * @param {object} state Newtab Redux state.
- * @param {string} url The tile's url.
- * @returns {string[]}
  */
-export function getNotificationIdsForUrl(state, url) {
+export function getNotificationIdsForUrl(
+  state: {
+    WebNotifications: {
+      byOrigin: Record<string, readonly string[] | undefined>;
+    };
+  },
+  url: string
+): readonly string[] {
   const key = notificationKeyForUrl(url);
   return (key && state.WebNotifications.byOrigin[key]) || EMPTY_IDS;
 }
@@ -69,11 +68,16 @@ export function getNotificationIdsForUrl(state, url) {
  * `trainhopConfig.webNotifications.enabled`, which is also what decides whether
  * the customize toggle is offered at all) and the user has to want it
  * (`showWebNotifications`, what that toggle writes).
- *
- * @param {object} state Newtab Redux state.
- * @returns {boolean}
  */
-export function isWebNotificationsEnabled(state) {
+export function isWebNotificationsEnabled(state: {
+  Prefs: {
+    values: {
+      "system.showWebNotifications"?: boolean;
+      showWebNotifications?: boolean;
+      trainhopConfig?: { webNotifications?: { enabled?: boolean } };
+    };
+  };
+}): boolean {
   const prefs = state.Prefs.values;
   const systemEnabled =
     prefs["system.showWebNotifications"] ||

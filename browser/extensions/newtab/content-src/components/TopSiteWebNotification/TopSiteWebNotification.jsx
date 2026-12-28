@@ -6,7 +6,7 @@ import { ReactReduxContext, useSelector } from "react-redux";
 import {
   getNotificationIdsForUrl,
   isWebNotificationsEnabled,
-} from "content-src/lib/web-notification-match.mjs";
+} from "content-src/lib/web-notification-match";
 import React from "react";
 
 function Badge({ link }) {

@@ -8,7 +8,7 @@ import { actionCreators as ac, actionTypes as at } from "common/Actions.mjs";
 import {
   getNotificationIdsForUrl,
   originFromUrl,
-} from "content-src/lib/web-notification-match.mjs";
+} from "content-src/lib/web-notification-match";
 import { proxiedIconUrl } from "content-src/lib/web-notification-icon";
 import { CUSTOMIZE_PANEL_SOURCES } from "content-src/lib/constants.mjs";
 import React from "react";
