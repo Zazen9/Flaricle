@@ -5,6 +5,48 @@
 use nsstring::nsACString;
 use std::ffi::c_char;
 
+#[repr(u8)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum HttpResponseDisposition {
+    Final,
+    SwitchingProtocols,
+    EarlyHints,
+    Interim,
+}
+
+#[no_mangle]
+pub extern "C" fn rust_net_response_disposition(status: u16) -> HttpResponseDisposition {
+    use HttpResponseDisposition::*;
+    match status {
+        101 => SwitchingProtocols,
+        103 => EarlyHints,
+        100..=199 => Interim,
+        _ => Final,
+    }
+}
+
+#[cfg(test)]
+mod disposition_tests {
+    use super::{rust_net_response_disposition, HttpResponseDisposition::*};
+
+    #[test]
+    fn informational_boundaries_and_upgrades() {
+        for (status, expected) in [
+            (99, Final),
+            (100, Interim),
+            (101, SwitchingProtocols),
+            (102, Interim),
+            (103, EarlyHints),
+            (104, Interim),
+            (199, Interim),
+            (200, Final),
+            (500, Final),
+        ] {
+            assert_eq!(rust_net_response_disposition(status), expected);
+        }
+    }
+}
+
 /// Maps a failed proxy CONNECT response for HTTP channels and DNS-over-HTTPS.
 #[no_mangle]
 pub extern "C" fn rust_net_proxy_response_error(status: u32) -> nserror::nsresult {

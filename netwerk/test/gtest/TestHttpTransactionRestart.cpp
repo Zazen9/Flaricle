@@ -357,4 +357,21 @@ TEST(HttpTransactionRestart, CloseParses1xxHeadersAfterDetach)
   });
 }
 
+TEST(HttpTransactionRestart, SwitchingProtocolsCompletesHeadersAfterDetach)
+{
+  EnsureHttpHandler();
+  RunOnSocketThread([]() {
+    RefPtr<nsHttpConnectionInfo> ci =
+        new nsHttpConnectionInfo("127.0.0.1"_ns, 443, ""_ns, ""_ns, nullptr,
+                                 OriginAttributes(), /*endToEndSSL*/ true);
+    nsHttpRequestHead reqHead;
+    RefPtr<nsHttpTransaction> trans =
+        MakeTransaction(ci, &reqHead, nullptr, /*aIsStreaming*/ false);
+
+    CloseDetachedWithPartialHeaders(trans, "HTTP/1.1 101 Switching Protocols\r\n"_ns);
+    ASSERT_TRUE(trans->ResponseHead());
+    EXPECT_EQ(trans->ResponseHead()->Status(), 101);
+  });
+}
+
 }  // namespace mozilla::net

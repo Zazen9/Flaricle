@@ -293,6 +293,7 @@ class nsHttpTransaction final : public nsAHttpTransaction,
   [[nodiscard]] nsresult ParseLineSegment(char* bytes,
                                           const HttpLineSegment& segment,
                                           nsDependentCSubstring& borrowed);
+  void FinishResponseHeaders();
   [[nodiscard]] nsresult ParseHead(char*, uint32_t count, uint32_t* countRead);
   [[nodiscard]] nsresult HandleContentStart();
   [[nodiscard]] nsresult HandleContent(char*, uint32_t count,

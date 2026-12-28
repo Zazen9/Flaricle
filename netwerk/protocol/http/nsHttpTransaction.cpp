@@ -2375,102 +2375,105 @@ nsresult nsHttpTransaction::ParseLineSegment(
   }
   mLineBuf.Append(bytes, segment.length);
 
-  // a line buf with only a new line char signifies the end of headers.
   if (mLineBuf.First() == '\n') {
     mLineBuf.Truncate();
-    // discard this response if it is a 100 continue or other 1xx status.
-    uint16_t status = mResponseHead->Status();
-
-    // Capture timing for interim (1xx) vs final responses
-    if (status / 100 == 1) {
-      if (GetFirstInterimResponseStart().IsNull()) {
-        TimeStamp responseStart = GetResponseStart();
-        if (responseStart.IsNull()) {
-          responseStart = TimeStamp::Now();
-        }
-        SetFirstInterimResponseStart(responseStart, true);
-        SetResponseStart(responseStart, false);
-      }
-    } else {
-      TimeStamp firstInterim = GetFirstInterimResponseStart();
-      TimeStamp finalStart =
-          firstInterim.IsNull() ? GetResponseStart() : TimeStamp::Now();
-      if (finalStart.IsNull()) {
-        finalStart = TimeStamp::Now();
-      }
-      SetFinalResponseHeadersStart(finalStart, true);
-
-      // Keep responseStart aligned with spec: first interim if any, otherwise
-      // final response header start.
-      if (!firstInterim.IsNull()) {
-        SetResponseStart(firstInterim, false);
-      } else {
-        SetResponseStart(finalStart, false);
-      }
-    }
-
-    if (status == 103 &&
-        (StaticPrefs::network_early_hints_over_http_v1_1_enabled() ||
-         mResponseHead->Version() != HttpVersion::v1_1)) {
-      // Observe Early Hints info for interfacing with Devtools
-      ReportResponseHeader(NS_HTTP_ACTIVITY_SUBTYPE_EARLYHINT_RESPONSE_HEADER);
-
-      nsCString linkHeader;
-      nsresult rv = mResponseHead->GetHeader(nsHttp::Link, linkHeader);
-
-      nsCString referrerPolicy;
-      (void)mResponseHead->GetHeader(nsHttp::Referrer_Policy, referrerPolicy);
-
-      if (NS_SUCCEEDED(rv) && !linkHeader.IsEmpty()) {
-        nsCString cspHeader;
-        (void)mResponseHead->GetHeader(nsHttp::Content_Security_Policy,
-                                       cspHeader);
-
-        nsCString connectionAllowlistHeader;
-        (void)mResponseHead->GetHeader(nsHttp::Connection_Allowlist,
-                                       connectionAllowlistHeader);
-
-        nsCOMPtr<nsIEarlyHintObserver> earlyHint;
-        {
-          MutexAutoLock lock(mLock);
-          earlyHint = mEarlyHintObserver;
-        }
-        if (earlyHint) {
-          DebugOnly<nsresult> rv = NS_DispatchToMainThread(
-              NS_NewRunnableFunction(
-                  "nsIEarlyHintObserver->EarlyHint",
-                  [obs{std::move(earlyHint)}, header{std::move(linkHeader)},
-                   referrerPolicy{std::move(referrerPolicy)},
-                   cspHeader{std::move(cspHeader)},
-                   connectionAllowlistHeader{
-                       std::move(connectionAllowlistHeader)}]() {
-                    obs->EarlyHint(header, referrerPolicy, cspHeader,
-                                   connectionAllowlistHeader);
-                  }),
-              NS_DISPATCH_NORMAL);
-          MOZ_ASSERT(NS_SUCCEEDED(rv));
-        }
-      }
-    }
-    if ((status != 101) && (status / 100 == 1)) {
-      LOG(("ignoring 1xx response except 101 and 103\n"));
-      mHaveStatusLine = false;
-      mHttpResponseMatched = false;
-      // Close() can still parse buffered headers after a restart detached the
-      // connection (bug 2095682).
-      if (mConnection) {
-        mConnection->SetLastTransactionExpectedNoContent(true);
-      }
-      mResponseHead->Reset();
-      return NS_OK;
-    }
-    if (!mConnection || !mConnection->IsProxyConnectInProgress()) {
-      MutexAutoLock lock(mLock);
-      mEarlyHintObserver = nullptr;
-    }
-    mHaveAllHeaders = true;
+    FinishResponseHeaders();
   }
   return NS_OK;
+}
+
+void nsHttpTransaction::FinishResponseHeaders() {
+  const auto disposition = rust_net_response_disposition(mResponseHead->Status());
+
+  // Capture timing for interim (1xx) vs final responses
+  if (disposition != HttpResponseDisposition::Final) {
+    if (GetFirstInterimResponseStart().IsNull()) {
+      TimeStamp responseStart = GetResponseStart();
+      if (responseStart.IsNull()) {
+        responseStart = TimeStamp::Now();
+      }
+      SetFirstInterimResponseStart(responseStart, true);
+      SetResponseStart(responseStart, false);
+    }
+  } else {
+    TimeStamp firstInterim = GetFirstInterimResponseStart();
+    TimeStamp finalStart =
+        firstInterim.IsNull() ? GetResponseStart() : TimeStamp::Now();
+    if (finalStart.IsNull()) {
+      finalStart = TimeStamp::Now();
+    }
+    SetFinalResponseHeadersStart(finalStart, true);
+
+    // Keep responseStart aligned with spec: first interim if any, otherwise
+    // final response header start.
+    if (!firstInterim.IsNull()) {
+      SetResponseStart(firstInterim, false);
+    } else {
+      SetResponseStart(finalStart, false);
+    }
+  }
+
+  if (disposition == HttpResponseDisposition::EarlyHints &&
+      (StaticPrefs::network_early_hints_over_http_v1_1_enabled() ||
+       mResponseHead->Version() != HttpVersion::v1_1)) {
+    // Observe Early Hints info for interfacing with Devtools
+    ReportResponseHeader(NS_HTTP_ACTIVITY_SUBTYPE_EARLYHINT_RESPONSE_HEADER);
+
+    nsCString linkHeader;
+    nsresult rv = mResponseHead->GetHeader(nsHttp::Link, linkHeader);
+
+    nsCString referrerPolicy;
+    (void)mResponseHead->GetHeader(nsHttp::Referrer_Policy, referrerPolicy);
+
+    if (NS_SUCCEEDED(rv) && !linkHeader.IsEmpty()) {
+      nsCString cspHeader;
+      (void)mResponseHead->GetHeader(nsHttp::Content_Security_Policy,
+                                     cspHeader);
+
+      nsCString connectionAllowlistHeader;
+      (void)mResponseHead->GetHeader(nsHttp::Connection_Allowlist,
+                                     connectionAllowlistHeader);
+
+      nsCOMPtr<nsIEarlyHintObserver> earlyHint;
+      {
+        MutexAutoLock lock(mLock);
+        earlyHint = mEarlyHintObserver;
+      }
+      if (earlyHint) {
+        DebugOnly<nsresult> rv = NS_DispatchToMainThread(
+            NS_NewRunnableFunction(
+                "nsIEarlyHintObserver->EarlyHint",
+                [obs{std::move(earlyHint)}, header{std::move(linkHeader)},
+                 referrerPolicy{std::move(referrerPolicy)},
+                 cspHeader{std::move(cspHeader)},
+                 connectionAllowlistHeader{
+                     std::move(connectionAllowlistHeader)}]() {
+                  obs->EarlyHint(header, referrerPolicy, cspHeader,
+                                 connectionAllowlistHeader);
+                }),
+            NS_DISPATCH_NORMAL);
+        MOZ_ASSERT(NS_SUCCEEDED(rv));
+      }
+    }
+  }
+  if (disposition == HttpResponseDisposition::Interim ||
+      disposition == HttpResponseDisposition::EarlyHints) {
+    LOG(("waiting for the next response after interim headers\n"));
+    mHaveStatusLine = false;
+    mHttpResponseMatched = false;
+    // Close() can still parse buffered headers after a restart detached the
+    // connection (bug 2095682).
+    if (mConnection) {
+      mConnection->SetLastTransactionExpectedNoContent(true);
+    }
+    mResponseHead->Reset();
+    return;
+  }
+  if (!mConnection || !mConnection->IsProxyConnectInProgress()) {
+    MutexAutoLock lock(mLock);
+    mEarlyHintObserver = nullptr;
+  }
+  mHaveAllHeaders = true;
 }
 
 nsresult nsHttpTransaction::ParseHead(char* buf, uint32_t count,
