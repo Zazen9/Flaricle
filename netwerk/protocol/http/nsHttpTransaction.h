@@ -732,14 +732,6 @@ class nsHttpTransaction final : public nsAHttpTransaction,
   nsresult mLastCloseReason = NS_OK;
 #endif
 
-  enum TRANSACTION_ECH_RETRY_COUNT : uint32_t {
-    TRANSACTION_ECH_RETRY_OTHERS_COUNT = 0,
-    TRANSACTION_ECH_RETRY_WITH_ECH_COUNT = 1,
-    TRANSACTION_ECH_RETRY_WITHOUT_ECH_COUNT = 2,
-    TRANSACTION_ECH_RETRY_ECH_FAILED_COUNT = 3,
-  };
-  nsTHashMap<nsUint32HashKey, uint32_t> mEchRetryCounterMap;
-
   Atomic<bool, Relaxed> mSupportsHTTP3{false};
   Atomic<bool, Relaxed> mIsForWebTransport{false};
   bool mIsResettingForTunnelConn = false;

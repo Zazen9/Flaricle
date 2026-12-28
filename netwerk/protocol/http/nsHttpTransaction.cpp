@@ -21,8 +21,6 @@
 #include "mozilla/Sprintf.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/Tokenizer.h"
-#include "mozilla/glean/NetwerkMetrics.h"
-#include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
 #include "mozilla/net/SSLTokensCache.h"
 #include "nsComponentManagerUtils.h"  // do_CreateInstance
 #include "nsHttpBasicAuth.h"
@@ -1414,15 +1412,6 @@ void nsHttpTransaction::PrepareConnInfoForRetry(nsresult aReason) {
     return;
   }
 
-  TRANSACTION_ECH_RETRY_COUNT id = TRANSACTION_ECH_RETRY_OTHERS_COUNT;
-  auto updateCount = MakeScopeExit([&] {
-    auto entry = mEchRetryCounterMap.Lookup(id);
-    MOZ_ASSERT(entry, "table not initialized");
-    if (entry) {
-      *entry += 1;
-    }
-  });
-
   if (aReason == psm::GetXPCOMFromNSSError(SSL_ERROR_ECH_RETRY_WITHOUT_ECH)) {
     LOG((" Got SSL_ERROR_ECH_RETRY_WITHOUT_ECH, use empty echConfig to retry"));
     {
@@ -1430,7 +1419,6 @@ void nsHttpTransaction::PrepareConnInfoForRetry(nsresult aReason) {
       mConnInfo =
           failedConnInfo->Mutate().SetEchConfig(EmptyCString()).Finalize();
     }
-    id = TRANSACTION_ECH_RETRY_WITHOUT_ECH_COUNT;
     return;
   }
 
@@ -1455,7 +1443,6 @@ void nsHttpTransaction::PrepareConnInfoForRetry(nsresult aReason) {
             failedConnInfo->Mutate().SetEchConfig(retryEchConfig).Finalize();
       }
     }
-    id = TRANSACTION_ECH_RETRY_WITH_ECH_COUNT;
     return;
   }
 
@@ -1464,9 +1451,6 @@ void nsHttpTransaction::PrepareConnInfoForRetry(nsresult aReason) {
   if (aReason == psm::GetXPCOMFromNSSError(SSL_ERROR_ECH_FAILED) ||
       NS_FAILED(aReason)) {
     LOG((" Got SSL_ERROR_ECH_FAILED, try other records"));
-    if (aReason == psm::GetXPCOMFromNSSError(SSL_ERROR_ECH_FAILED)) {
-      id = TRANSACTION_ECH_RETRY_ECH_FAILED_COUNT;
-    }
     if (mRecordsForRetry.IsEmpty()) {
       if (mHTTPSSVCRecord) {
         bool allRecordsHaveEchConfig = true;
@@ -1976,12 +1960,6 @@ void nsHttpTransaction::Close(nsresult reason) {
   mTransactionDone = true;  // forcibly flag the transaction as complete
   mClosed = true;
 
-  glean::http::transaction_retry_count
-      .EnumGet(NS_SUCCEEDED(reason)
-                   ? glean::http::TransactionRetryCountLabel::eSuccess
-                   : glean::http::TransactionRetryCountLabel::eFailure)
-      .AccumulateSingleSample(mRestartCount);
-
   if (mResolver) {
     mResolver->Close();
     mResolver = nullptr;
@@ -2005,27 +1983,6 @@ void nsHttpTransaction::Close(nsresult reason) {
   if (mChunkedDecoder) {
     delete mChunkedDecoder;
     mChunkedDecoder = nullptr;
-  }
-
-  for (const auto& entry : mEchRetryCounterMap) {
-    switch (entry.GetKey()) {
-      case TRANSACTION_ECH_RETRY_OTHERS_COUNT:
-        glean::http::transaction_ech_retry_others_count.AccumulateSingleSample(
-            entry.GetData());
-        break;
-      case TRANSACTION_ECH_RETRY_WITH_ECH_COUNT:
-        glean::http::transaction_ech_retry_with_ech_count
-            .AccumulateSingleSample(entry.GetData());
-        break;
-      case TRANSACTION_ECH_RETRY_WITHOUT_ECH_COUNT:
-        glean::http::transaction_ech_retry_without_ech_count
-            .AccumulateSingleSample(entry.GetData());
-        break;
-      case TRANSACTION_ECH_RETRY_ECH_FAILED_COUNT:
-        glean::http::transaction_ech_retry_ech_failed_count
-            .AccumulateSingleSample(entry.GetData());
-        break;
-    }
   }
 
   // closing this pipe triggers the channel's OnStopRequest method.
@@ -2077,29 +2034,20 @@ void nsHttpTransaction::SetRestartReason(TRANSACTION_RESTART_REASON aReason) {
 nsresult nsHttpTransaction::Restart() {
   MOZ_ASSERT(OnSocketThread(), "not on socket thread");
 
-  // The pipe backing a streaming body cannot be rewound, so replaying it
-  // after anything has been read would re-send from mid-request.
+  int64_t position = 0;
   if (mRequestBodyIsStreaming) {
-    int64_t position = 0;
     nsCOMPtr<nsITellableStream> tellable = do_QueryInterface(mRequestStream);
-    if (!tellable || NS_FAILED(tellable->Tell(&position)) || position != 0) {
-      LOG(
-          ("nsHttpTransaction::Restart %p streaming request body already "
-           "started, cannot replay it; failing transaction\n",
-           this));
-      return NS_ERROR_NET_RESET;
+    if (!tellable || NS_FAILED(tellable->Tell(&position))) {
+      position = -1;
     }
   }
-
-  // limit the number of restart attempts - bug 92224
-  if (mRestartCount + 1 >= gHttpHandler->MaxRequestAttempts()) {
-    LOG(("reached max request attempts, failing transaction @%p\n", this));
-    return NS_ERROR_NET_RESET;
-  }
-
-  // Let's not restart during shutdown.
-  if (AppShutdown::IsInOrBeyond(ShutdownPhase::AppShutdownConfirmed)) {
-    return NS_ERROR_ILLEGAL_DURING_SHUTDOWN;
+  const nsresult eligibility = rust_net_check_http_restart(
+      position, mRestartCount, gHttpHandler->MaxRequestAttempts(),
+      AppShutdown::IsInOrBeyond(ShutdownPhase::AppShutdownConfirmed));
+  if (NS_FAILED(eligibility)) {
+    LOG(("refusing transaction restart @%p position=%" PRId64 " attempts=%u",
+         this, position, static_cast<unsigned>(mRestartCount)));
+    return eligibility;
   }
 
   LOG(("restarting transaction @%p\n", this));
@@ -3889,16 +3837,6 @@ nsresult nsHttpTransaction::OnHTTPSRRAvailable(
   (void)svcbRecord->GetName(targetName);
   if (mResolver) {
     mResolver->PrefetchAddrRecord(targetName, mCaps & NS_HTTP_REFRESH_DNS);
-  }
-
-  // echConfig is used, so initialize the retry counters to 0.
-  if (!mConnInfo->GetEchConfig().IsEmpty()) {
-    mEchRetryCounterMap.InsertOrUpdate(TRANSACTION_ECH_RETRY_WITH_ECH_COUNT, 0);
-    mEchRetryCounterMap.InsertOrUpdate(TRANSACTION_ECH_RETRY_WITHOUT_ECH_COUNT,
-                                       0);
-    mEchRetryCounterMap.InsertOrUpdate(TRANSACTION_ECH_RETRY_ECH_FAILED_COUNT,
-                                       0);
-    mEchRetryCounterMap.InsertOrUpdate(TRANSACTION_ECH_RETRY_OTHERS_COUNT, 0);
   }
 
   return NS_OK;

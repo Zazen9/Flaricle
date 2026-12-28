@@ -5793,12 +5793,7 @@ interface GleanImpl {
     subitemOpenLatencyTime: GleanTimingDistribution;
     tlsEarlyDataNegotiated: GleanCustomDistribution;
     trafficAnalysis: GleanDualLabeledCounter;
-    transactionEchRetryEchFailedCount: GleanCustomDistribution;
-    transactionEchRetryOthersCount: GleanCustomDistribution;
-    transactionEchRetryWithEchCount: GleanCustomDistribution;
-    transactionEchRetryWithoutEchCount: GleanCustomDistribution;
     transactionIsSsl: Record<"false"|"true", GleanCounter>;
-    transactionRetryCount: Record<"failure"|"success", GleanCustomDistribution>;
     transactionUseAltsvc: Record<"false"|"true", GleanCounter>;
     transactionWaitTimeHttp: GleanTimingDistribution;
     transactionWaitTimeHttp3: GleanTimingDistribution;
