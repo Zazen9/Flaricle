@@ -27,6 +27,7 @@
 #include "mozilla/Preferences.h"
 #include "mozilla/ScopeExit.h"
 #include "mozilla/StaticPrefs_permissions.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/MozPromise.h"
 #include "mozilla/SyncRunnable.h"
 #include "xpcpublic.h"
@@ -693,39 +694,54 @@ bool IsPersistentExpire(uint32_t aExpire, const nsACString& /*aType*/) {
 
 nsresult NotifySecondaryKeyPermissionUpdateInContentProcess(
     const nsACString& aType, uint32_t aPermission,
-    const nsACString& aSecondaryKey, nsIPrincipal* aTopPrincipal) {
+    const nsACString& aSecondaryKey, nsIPrincipal* aTopPrincipal,
+    int64_t aDeadline, TimedStoragePermissionWriter* aWriter) {
   NS_ENSURE_ARG_POINTER(aTopPrincipal);
   MOZ_ASSERT(XRE_IsParentProcess());
+  nsAutoCString permissionSite;
+  nsresult rv = GetSiteFromPrincipal(aTopPrincipal, false, permissionSite);
+  NS_ENSURE_SUCCESS(rv, rv);
+  const bool frameOnly = StringBeginsWith(aType, "3rdPartyFrameStorage^"_ns);
+  const bool granting = aPermission == nsIPermissionManager::ALLOW_ACTION;
   AutoTArray<RefPtr<BrowsingContextGroup>, 5> bcGroups;
   BrowsingContextGroup::GetAllGroups(bcGroups);
   for (const auto& bcGroup : bcGroups) {
     for (const auto& topBC : bcGroup->Toplevels()) {
-      CanonicalBrowsingContext* topCBC = topBC->Canonical();
-      RefPtr<nsIURI> topURI = topCBC->GetCurrentURI();
-      if (!topURI) {
-        continue;
-      }
-      bool thirdParty;
-      nsresult rv = aTopPrincipal->IsThirdPartyURI(topURI, &thirdParty);
-      if (NS_FAILED(rv)) {
-        continue;
-      }
-      if (!thirdParty) {
-        AutoTArray<RefPtr<BrowsingContext>, 5> bcs;
-        topBC->GetAllBrowsingContextsInSubtree(bcs);
-        for (const auto& bc : bcs) {
-          CanonicalBrowsingContext* cbc = bc->Canonical();
-          ContentParent* cp = cbc->GetContentParent();
-          if (!cp) {
+      for (const auto& top : topBC->GetWindowContexts()) {
+        if (granting && !top->Canonical()->IsCurrentGlobal()) {
+          continue;
+        }
+        nsAutoCString currentSite;
+        if (NS_FAILED(GetSiteFromPrincipal(
+                top->Canonical()->DocumentPrincipal(), false, currentSite)) ||
+            !currentSite.Equals(permissionSite)) {
+          continue;
+        }
+
+        AutoTArray<RefPtr<WindowContext>, 8> pending;
+        pending.AppendElement(top);
+        while (!pending.IsEmpty()) {
+          RefPtr<WindowContext> context = pending.PopLastElement();
+          auto* window = context->Canonical();
+          for (const auto& child : context->Children()) {
+            for (const auto& inner : child->GetWindowContexts()) {
+              if (!granting || inner->IsCurrent()) {
+                pending.AppendElement(inner);
+              }
+            }
+          }
+          if (!window->CanSend()) {
             continue;
           }
-          if (cp->NeedsSecondaryKeyPermissionsUpdate(aSecondaryKey)) {
-            WindowGlobalParent* wgp = cbc->GetCurrentWindowGlobal();
-            if (!wgp) {
-              continue;
-            }
-            bool success = wgp->SendNotifyPermissionChange(aType, aPermission);
-            (void)NS_WARN_IF(!success);
+          nsIPrincipal* principal = window->DocumentPrincipal();
+          nsAutoCString provider;
+          rv = frameOnly ? principal->GetSiteOriginNoSuffix(provider)
+                         : principal->GetOriginNoSuffix(provider);
+          if (NS_SUCCEEDED(rv) && provider.Equals(aSecondaryKey)) {
+            (void)NS_WARN_IF(!window->SendNotifyPermissionChange(
+                aType, aPermission, aDeadline,
+                aWriter ? aWriter->CloneHandle()
+                        : mozilla::ipc::ReadOnlySharedMemoryHandle{}));
           }
         }
       }
@@ -2007,12 +2023,72 @@ nsresult PermissionManager::Add(nsIPrincipal* aPrincipal,
                      aAllowPersistInPrivateBrowsing);
 }
 
+nsresult PermissionManager::AddStorageGrantForIdentityRequest(
+    nsIPrincipal* aPrincipal, const nsACString& aType, int64_t aDeadline,
+    uint64_t aRequestId) {
+  ENSURE_NOT_CHILD_PROCESS;
+  NS_ENSURE_TRUE(aPrincipal && aPrincipal->GetIsContentPrincipal() &&
+                     aRequestId && IsSiteScopedPermission(aType) &&
+                     aDeadline > PR_Now() / PR_USEC_PER_MSEC,
+                 NS_ERROR_INVALID_ARG);
+  MonitorAutoLock lock{mMonitor};
+  return AddInternal(aPrincipal, aType, ALLOW_ACTION, 0, EXPIRE_SESSION,
+                     aDeadline, 0, eNotify, eWriteToDB, nullptr, false, false,
+                     aRequestId);
+}
+
+uint64_t PermissionManager::GetTimedGrantGeneration(
+    nsIPrincipal* aPrincipal, const nsACString& aType, int64_t aDeadline,
+    mozilla::ipc::ReadOnlySharedMemoryHandle* aHandle) {
+  MOZ_ASSERT(!IsChildProcess());
+  MonitorAutoLock lock{mMonitor};
+  EnsureReadCompleted();
+  int32_t type = GetTypeIndex(aType, false);
+  auto* entry =
+      type < 0 ? nullptr : GetPermissionHashKey(aPrincipal, type, false);
+  int32_t index = entry ? entry->GetPermissionIndex(type) : -1;
+  if (index < 0) {
+    return 0;
+  }
+  auto& permission = entry->GetPermissions()[index];
+  if (permission.mPermission != ALLOW_ACTION ||
+      permission.mExpireType != EXPIRE_SESSION ||
+      permission.mExpireTime != aDeadline) {
+    return 0;
+  }
+  auto* writer = permission.EnsureTimedGrantWriter();
+  if (!writer) {
+    return 0;
+  }
+  if (aHandle) {
+    *aHandle = writer->CloneHandle();
+  }
+  return writer->Generation();
+}
+
+void PermissionManager::RemoveGrantForIdentityRequest(nsIPrincipal* aPrincipal,
+                                                      const nsACString& aType,
+                                                      uint64_t aRequestId) {
+  MOZ_ASSERT(!IsChildProcess());
+  MonitorAutoLock lock{mMonitor};
+  EnsureReadCompleted();
+  int32_t type = GetTypeIndex(aType, false);
+  if (type < 0 || !aRequestId) {
+    return;
+  }
+  auto* entry = GetPermissionHashKey(aPrincipal, type, true);
+  if (entry && entry->GetPermission(type).mIdentityRequestId == aRequestId) {
+    (void)RemoveFromPrincipalInternal(aPrincipal, aType);
+  }
+}
+
 nsresult PermissionManager::AddInternal(
     nsIPrincipal* aPrincipal, const nsACString& aType, uint32_t aPermission,
     int64_t aID, uint32_t aExpireType, int64_t aExpireTime,
     int64_t aModificationTime, NotifyOperationType aNotifyOperation,
     DBOperationType aDBOperation, const nsACString* aOriginString,
-    const bool aAllowPersistInPrivateBrowsing, const bool aStoreUnknownAction) {
+    const bool aAllowPersistInPrivateBrowsing, const bool aStoreUnknownAction,
+    uint64_t aIdentityRequestId) {
   MOZ_ASSERT_IF(!IsChildProcess(), NS_IsMainThread());
 
   // If this is a default permission, no changes should not be written to disk.
@@ -2067,14 +2143,6 @@ nsresult PermissionManager::AddInternal(
 
     nsAutoCString permissionKey;
     GetKeyForPermission(aPrincipal, aType, permissionKey);
-    bool isSecondaryKeyed;
-    nsAutoCString secondaryKey;
-    isSecondaryKeyed = GetSecondaryKey(aType, secondaryKey);
-    if (isSecondaryKeyed) {
-      NotifySecondaryKeyPermissionUpdateInContentProcess(
-          aType, aPermission, secondaryKey, aPrincipal);
-    }
-
     nsTArray<ContentParent*> cplist;
     ContentParent::GetAll(cplist);
     for (uint32_t i = 0; i < cplist.Length(); ++i) {
@@ -2084,6 +2152,19 @@ nsresult PermissionManager::AddInternal(
       }
     }
   }
+
+  auto notifySecondaryKey = [&](PermissionEntry* aEntry) {
+    nsAutoCString secondaryKey;
+    if (IsChildProcess() || !GetSecondaryKey(aType, secondaryKey)) {
+      return;
+    }
+    const int64_t deadline = aExpireType == EXPIRE_SESSION ? aExpireTime : 0;
+    auto* writer = aEntry && deadline && aPermission == ALLOW_ACTION
+                       ? aEntry->EnsureTimedGrantWriter()
+                       : nullptr;
+    NotifySecondaryKeyPermissionUpdateInContentProcess(
+        aType, aPermission, secondaryKey, aPrincipal, deadline, writer);
+  };
 
   MOZ_ASSERT(PermissionAvailableInternal(aPrincipal, aType));
 
@@ -2164,7 +2245,12 @@ nsresult PermissionManager::AddInternal(
 
   switch (op) {
     case eOperationNone: {
-      // nothing to do
+      if (aNotifyOperation == eNotify && index >= 0 &&
+          entry->GetPermissions()[index].mPermission == aPermission &&
+          entry->GetPermissions()[index].mExpireTime == aExpireTime &&
+          entry->GetPermissions()[index].mExpireType == aExpireType) {
+        notifySecondaryKey(&entry->GetPermissions()[index]);
+      }
       return NS_OK;
     }
 
@@ -2180,6 +2266,8 @@ nsresult PermissionManager::AddInternal(
       entry->GetPermissions().AppendElement(
           PermissionEntry(id, typeIndex, aPermission, aExpireType, aExpireTime,
                           aModificationTime));
+      entry->GetPermissions().LastElement().mIdentityRequestId =
+          aIdentityRequestId;
 
       if (aDBOperation == eWriteToDB &&
           IsPersistentExpire(aExpireType, aType)) {
@@ -2188,6 +2276,7 @@ nsresult PermissionManager::AddInternal(
       }
 
       if (aNotifyOperation == eNotify) {
+        notifySecondaryKey(&entry->GetPermissions().LastElement());
         NotifyObserversWithPermission(aPrincipal, mTypeArray[typeIndex],
                                       aPermission, aExpireType, aExpireTime,
                                       aModificationTime, u"added"_ns);
@@ -2210,6 +2299,9 @@ nsresult PermissionManager::AddInternal(
         break;
       }
 
+      if (oldPermissionEntry.mTimedGrantWriter) {
+        oldPermissionEntry.mTimedGrantWriter->Revoke();
+      }
       entry->GetPermissions().RemoveElementAt(index);
 
       // If there are no more permissions stored for that entry, clear it.
@@ -2226,6 +2318,7 @@ nsresult PermissionManager::AddInternal(
       }
 
       if (aNotifyOperation == eNotify) {
+        notifySecondaryKey(nullptr);
         NotifyObserversWithPermission(
             aPrincipal, mTypeArray[typeIndex], oldPermissionEntry.mPermission,
             oldPermissionEntry.mExpireType, oldPermissionEntry.mExpireTime,
@@ -2261,6 +2354,15 @@ nsresult PermissionManager::AddInternal(
       }
 
       PermissionEntry oldPermissionEntry = entry->GetPermissions()[index];
+
+      if (oldPermissionEntry.mTimedGrantWriter) {
+        oldPermissionEntry.mTimedGrantWriter->Revoke();
+        entry->GetPermissions()[index].mTimedGrantWriter = nullptr;
+      }
+      if (aExpireType != EXPIRE_SESSION || aPermission != ALLOW_ACTION ||
+          !aExpireTime || aExpireTime > oldPermissionEntry.mExpireTime) {
+        entry->GetPermissions()[index].mIdentityRequestId = 0;
+      }
 
       // If the new expireType is EXPIRE_SESSION, then we have to keep a
       // copy of the previous permission/expireType values. This cached value
@@ -2311,6 +2413,7 @@ nsresult PermissionManager::AddInternal(
       }
 
       if (aNotifyOperation == eNotify) {
+        notifySecondaryKey(&entry->GetPermissions()[index]);
         NotifyObserversWithPermission(aPrincipal, mTypeArray[typeIndex],
                                       aPermission, aExpireType, aExpireTime,
                                       aModificationTime, u"changed"_ns);
@@ -2361,6 +2464,7 @@ nsresult PermissionManager::AddInternal(
       }
 
       if (aNotifyOperation == eNotify) {
+        notifySecondaryKey(&entry->GetPermissions()[index]);
         NotifyObserversWithPermission(aPrincipal, mTypeArray[typeIndex],
                                       aPermission, aExpireType, aExpireTime,
                                       aModificationTime, u"changed"_ns);
@@ -3600,6 +3704,13 @@ PermissionManager::PermissionHashKey* PermissionManager::GetPermissionHashKey(
 nsresult PermissionManager::RemoveAllFromMemory() {
   mLargestID = 0;
   mTypeArray.clear();
+  for (auto iter = mPermissionTable.Iter(); !iter.Done(); iter.Next()) {
+    for (const auto& permission : iter.Get()->GetPermissions()) {
+      if (permission.mTimedGrantWriter) {
+        permission.mTimedGrantWriter->Revoke();
+      }
+    }
+  }
   mPermissionTable.Clear();
 
   // Cancel timers and clear all browser-scoped (per-tab) permissions.
@@ -3759,6 +3870,15 @@ void PermissionManager::CompleteRead() {
   auto entries = std::move(mReadEntries);
 
   for (const ReadEntry& entry : entries) {
+    if (StaticPrefs::privacy_restrict3rdpartystorage_session_grant_limit() &&
+        entry.mPermission == ALLOW_ACTION && entry.mExpireType == EXPIRE_TIME &&
+        IsSiteScopedPermission(entry.mType)) {
+      if (!entry.mFromMigration) {
+        UpdateDB(eOperationRemoving, entry.mId, ""_ns, ""_ns, 0, EXPIRE_NEVER,
+                 0, 0);
+      }
+      continue;
+    }
     nsCOMPtr<nsIPrincipal> principal;
     rv = GetPrincipalFromOrigin(entry.mOrigin,
                                 IsOAForceStripPermission(entry.mType),

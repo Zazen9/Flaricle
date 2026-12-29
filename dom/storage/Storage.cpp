@@ -14,6 +14,7 @@
 #include "mozilla/dom/StorageBinding.h"
 #include "mozilla/dom/StorageEvent.h"
 #include "mozilla/dom/StorageEventBinding.h"
+#include "mozilla/dom/WindowContext.h"
 #include "nsIObserverService.h"
 #include "nsPIDOMWindow.h"
 
@@ -35,6 +36,12 @@ Storage::Storage(nsPIDOMWindowInner* aWindow, nsIPrincipal* aPrincipal,
     : mWindow(aWindow),
       mPrincipal(aPrincipal),
       mStoragePrincipal(aStoragePrincipal),
+      mStorageAccessGeneration(
+          aWindow && aWindow->GetWindowContext() &&
+                  aWindow->GetWindowContext()->GetUsingStorageAccess() &&
+                  aPrincipal == aStoragePrincipal
+              ? aWindow->StorageAccessGeneration()
+              : 0),
       mPrivateBrowsing(false),
       mPrivateBrowsingOrLess(false) {
   MOZ_ASSERT(aPrincipal);
@@ -64,8 +71,14 @@ int64_t Storage::GetSnapshotUsage(nsIPrincipal& aSubjectPrincipal,
   return 0;
 }
 
+bool Storage::HasExpiredStorageAccess() const {
+  return mStorageAccessGeneration && Type() == eLocalStorage &&
+         (!mWindow || !mWindow->UsingStorageAccess() ||
+          mStorageAccessGeneration != mWindow->StorageAccessGeneration());
+}
+
 bool Storage::CanUseStorage(nsIPrincipal& aSubjectPrincipal) {
-  if (!StoragePrefIsEnabled()) {
+  if (!StoragePrefIsEnabled() || HasExpiredStorageAccess()) {
     return false;
   }
 

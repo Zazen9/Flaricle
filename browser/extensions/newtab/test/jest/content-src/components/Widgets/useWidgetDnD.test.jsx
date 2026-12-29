@@ -3,7 +3,7 @@
  * You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { act, render } from "@testing-library/react";
-import { useWidgetDnD } from "content-src/components/Widgets/useWidgetDnD.jsx";
+import { useWidgetDnD } from "content-src/components/Widgets/useWidgetDnD";
 
 const DEFAULT_ORDER = ["lists", "focusTimer", "weather"];
 

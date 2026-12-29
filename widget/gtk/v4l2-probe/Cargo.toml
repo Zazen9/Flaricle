@@ -1,0 +1,8 @@
+[package]
+name = "v4l2_probe"
+version = "0.1.0"
+license = "MPL-2.0"
+edition = "2021"
+
+[dependencies]
+nsstring = { path = "../../../xpcom/rust/nsstring" }

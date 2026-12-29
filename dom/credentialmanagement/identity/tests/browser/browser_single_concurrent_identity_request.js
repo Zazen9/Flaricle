@@ -51,3 +51,37 @@ add_task(async function test_concurrent_identity_credential() {
   // Close tabs.
   await BrowserTestUtils.removeTab(tab);
 });
+
+add_task(async function test_rejected_request_keeps_first_abort_signal() {
+  await BrowserTestUtils.withNewTab(TEST_URL, async browser => {
+    await SpecialPowers.spawn(browser, [], async () => {
+      function request(signal) {
+        content.document.notifyUserGestureActivation();
+        return content.navigator.credentials.get({
+          signal,
+          identity: {
+            mode: "active",
+            providers: [
+              {
+                configURL:
+                  "https://example.net/browser/dom/credentialmanagement/identity/tests/browser/server_manifest.json",
+                clientId: "browser",
+              },
+            ],
+          },
+        });
+      }
+
+      const first = new content.AbortController();
+      const second = new content.AbortController();
+      const firstResult = request(first.signal).then(
+        () => "resolved",
+        reason => reason
+      );
+      await Assert.rejects(request(second.signal), /NotAllowedError/);
+      second.abort("second request");
+      first.abort("first request");
+      Assert.equal(await firstResult, "first request");
+    });
+  });
+});

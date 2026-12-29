@@ -1,5 +1,5 @@
 {
-  "include": ["common/**/*.mjs", "lib/**/*.mjs"],
+  "include": ["common/**/*.mjs", "lib/**/*.mjs", "src/**/*.ts"],
   "extends": "../../../tools/@types/tsconfig.json",
 
   "compilerOptions": {

@@ -23,16 +23,26 @@ void WebIdentityChild::SetHandler(WebIdentityHandler* aHandler) {
 }
 
 mozilla::ipc::IPCResult WebIdentityChild::RecvOpenContinuationWindow(
-    nsIURI* aContinueURI, const OpenContinuationWindowResolver& aResolver) {
-  MOZ_ASSERT(mHandler);
-  nsPIDOMWindowInner* window = mHandler->GetWindow();
-  MOZ_ASSERT(window);
-  MOZ_ASSERT(window->GetWindowContext());
+    uint64_t aGeneration, nsIURI* aContinueURI,
+    const OpenContinuationWindowResolver& aResolver) {
+  nsPIDOMWindowInner* window =
+      mHandler && mHandler->HasPendingRequest(aGeneration)
+          ? mHandler->GetWindow()
+          : nullptr;
+  if (!window || !window->IsCurrentInnerWindow() ||
+      !window->GetWindowContext()) {
+    aResolver(NS_ERROR_DOM_ABORT_ERR);
+    return IPC_OK();
+  }
 
   // Open a popup via the window opening this to the provided URL, resolving
   // with the new browsing context if we can get one.
   RefPtr outer = nsGlobalWindowOuter::GetOuterWindowWithId(
       window->GetWindowContext()->OuterWindowId());
+  if (!outer) {
+    aResolver(NS_ERROR_DOM_ABORT_ERR);
+    return IPC_OK();
+  }
   RefPtr<BrowsingContext> newBC;
   nsresult rv = outer->OpenJS(aContinueURI->GetSpecOrDefault(), u"_blank"_ns,
                               u"popup"_ns, getter_AddRefs(newBC));

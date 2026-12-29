@@ -284,12 +284,10 @@ nsresult nsHttpHeaderArray::GetOriginalHeader(const nsHttpAtom& aHeader,
 
       MOZ_ASSERT((entry.variety == eVarietyResponseNetOriginalAndResponse) ||
                      (entry.variety == eVarietyResponseNetOriginal) ||
-                     (entry.variety == eVarietyResponse) ||
-                     (entry.variety == eVarietyResponseOverride),
+                     entry.IsResponseOnly(),
                  "This must be a response header.");
       index++;
-      if (entry.variety == eVarietyResponse ||
-          entry.variety == eVarietyResponseOverride) {
+      if (entry.IsResponseOnly()) {
         continue;
       }
 
@@ -359,8 +357,7 @@ nsresult nsHttpHeaderArray::VisitHeaders(VisitorFilter aFilter,
         entry.variety == eVarietyResponseNetOriginal) {
       continue;
     }
-    if (aFilter == eFilterResponseOriginal &&
-        entry.variety == eVarietyResponse) {
+    if (aFilter == eFilterResponseOriginal && entry.IsResponseOnly()) {
       continue;
     }
 
@@ -415,8 +412,8 @@ void nsHttpHeaderArray::FlattenInternal(nsACString& buf, bool pruneProxyHeaders,
                                         const HttpWireStart* start) const {
   AutoTArray<HttpWireField, 32> fields;
   for (const auto& entry : mHeaders) {
-    if (entry.variety ==
-        (original ? eVarietyResponse : eVarietyResponseNetOriginal)) {
+    if (original ? entry.IsResponseOnly()
+                 : entry.variety == eVarietyResponseNetOriginal) {
       continue;
     }
     const auto& name = entry.headerNameOriginal.IsEmpty()

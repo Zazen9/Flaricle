@@ -17,6 +17,7 @@
 #include <string>
 
 #include "MediaCodecsSupport.h"
+#include "V4L2Report.h"
 #include "WidgetUtilsGtk.h"
 #include "mozilla/GUniquePtr.h"
 #include "mozilla/SSE.h"
@@ -36,6 +37,10 @@
 #include "nsUnicharUtils.h"
 #include "nsWhitespaceTokenizer.h"
 #include "prenv.h"
+
+#ifdef MOZ_ENABLE_V4L2
+#  include "mozilla/widget/V4L2ProbeFFI.h"
+#endif
 
 #ifdef MOZ_WAYLAND
 #  include "DMABufFormats.h"
@@ -60,15 +65,10 @@ int GfxInfo::sGLXTestPipe = -1;
 pid_t GfxInfo::sGLXTestPID = 0;
 
 // bits to use decoding codec information returned from glxtest
-constexpr int CODEC_HW_DEC_H264 = 1 << 4;
 constexpr int CODEC_HW_ENC_H264 = 1 << 5;
-constexpr int CODEC_HW_DEC_VP8 = 1 << 6;
 constexpr int CODEC_HW_ENC_VP8 = 1 << 7;
-constexpr int CODEC_HW_DEC_VP9 = 1 << 8;
 constexpr int CODEC_HW_ENC_VP9 = 1 << 9;
-constexpr int CODEC_HW_DEC_AV1 = 1 << 10;
 constexpr int CODEC_HW_ENC_AV1 = 1 << 11;
-constexpr int CODEC_HW_DEC_HEVC = 1 << 12;
 constexpr int CODEC_HW_ENC_HEVC = 1 << 13;
 
 nsresult GfxInfo::Init() {
@@ -138,7 +138,8 @@ static bool MakeFdNonBlocking(int fd) {
 }
 
 static bool ManageChildProcess(const char* aProcessName, int* aPID, int* aPipe,
-                               int aTimeout, char** aData) {
+                               int aTimeout, char** aData,
+                               bool aFastWait = false) {
   // Don't try anything if we failed before
   if (*aPID < 0) {
     return false;
@@ -164,13 +165,18 @@ static bool ManageChildProcess(const char* aProcessName, int* aPID, int* aPipe,
   pfd.fd = *aPipe;
   pfd.events = POLLIN;
 
-  while (poll(&pfd, 1, aTimeout) != 1) {
-    if (errno != EAGAIN && errno != EINTR) {
+  while (true) {
+    int ready = poll(&pfd, 1, aTimeout);
+    if (ready > 0) {
+      break;
+    }
+    if (ready < 0 && errno != EAGAIN && errno != EINTR) {
       gfxCriticalNote << "ManageChildProcess(" << aProcessName
                       << "): poll failed: " << strerror(errno) << "\n";
       return false;
     }
-    if (TimeStamp::Now() > deadline) {
+    aTimeout = int((deadline - TimeStamp::Now()).ToMilliseconds());
+    if (!ready || aTimeout <= 0) {
       gfxCriticalNote << "ManageChildProcess(" << aProcessName
                       << "): process hangs\n";
       return false;
@@ -203,6 +209,7 @@ static bool ManageChildProcess(const char* aProcessName, int* aPID, int* aPipe,
   int pid = *aPID;
   *aPID = -1;
 
+  unsigned int delay = aFastWait ? 1000 : 50000;
   while (true) {
     int ret = waitpid(pid, &status, WNOHANG);
     if (ret > 0) {
@@ -228,8 +235,10 @@ static bool ManageChildProcess(const char* aProcessName, int* aPID, int* aPipe,
                       << "): process hangs\n";
       return false;
     }
-    // Wait 50ms to another waitpid() check.
-    usleep(50000);
+    usleep(delay);
+    if (delay < 8000) {
+      delay *= 2;
+    }
   }
 
   return WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS;
@@ -656,25 +665,19 @@ int GfxInfo::FireTestProcess(const nsAString& aBinaryFile, int* aOutPipe,
   }
   exePath->Append(aBinaryFile);
 
-#define MAX_ARGS 8
-  char* argv[MAX_ARGS + 2];
-
-  argv[0] = strdup(exePath->NativePath().get());
-  for (int i = 0; i < MAX_ARGS; i++) {
-    if (aStringArgs[i]) {
-      argv[i + 1] = strdup(aStringArgs[i]);
-    } else {
-      argv[i + 1] = nullptr;
-      break;
-    }
+  AutoTArray<char*, 20> argv;
+  argv.AppendElement(strdup(exePath->NativePath().get()));
+  for (size_t i = 0; aStringArgs[i]; ++i) {
+    argv.AppendElement(strdup(aStringArgs[i]));
   }
+  argv.AppendElement(nullptr);
 
   // Use G_SPAWN_LEAVE_DESCRIPTORS_OPEN | G_SPAWN_DO_NOT_REAP_CHILD flags
   // to g_spawn_async_with_pipes() run posix_spawn() directly.
   int pid;
   GUniquePtr<GError> err;
   g_spawn_async_with_pipes(
-      nullptr, argv, nullptr,
+      nullptr, argv.Elements(), nullptr,
       GSpawnFlags(G_SPAWN_LEAVE_DESCRIPTORS_OPEN | G_SPAWN_DO_NOT_REAP_CHILD),
       nullptr, nullptr, &pid, nullptr, aOutPipe, nullptr,
       getter_Transfers(err));
@@ -785,6 +788,8 @@ void GfxInfo::GetDataVAAPI() {
 #endif
 }
 
+static constexpr size_t kV4L2BatchSize = 8;
+
 // Probe all V4L2 devices and check their capabilities
 void GfxInfo::GetDataV4L2() {
   if (mIsV4L2Supported.isSome()) {
@@ -799,14 +804,33 @@ void GfxInfo::GetDataV4L2() {
     gfxCriticalNote << "Could not list /dev\n";
     return;
   }
-  struct dirent* dir_entry;
-  while ((dir_entry = readdir(dir))) {
-    if (!strncmp(dir_entry->d_name, "video", 5)) {
-      nsCString path = "/dev/"_ns;
-      path += nsDependentCString(dir_entry->d_name);
-      V4L2ProbeDevice(path);
+  const char* mode = PR_GetEnv("MOZ_FLARICLE_V4L2_MODE");
+  const bool single = mode && !strcmp(mode, "single");
+  const bool useRust = !single && (!mode || strcmp(mode, "native"));
+  AutoTArray<nsCString, kV4L2BatchSize> devices;
+  auto probe = [&] {
+    if (devices.Length() > 1 && !V4L2ProbeDevices(devices, useRust, true)) {
+      // A driver failure or an older helper must not discard the other devices.
+      for (const auto& path : devices) {
+        V4L2ProbeDevices(Span(&path, 1), useRust, true);
+      }
+    } else if (devices.Length() == 1) {
+      V4L2ProbeDevices(devices, useRust, !single);
+    }
+    devices.Clear();
+  };
+
+  while (auto* entry = readdir(dir)) {
+    if (!strncmp(entry->d_name, "video", 5)) {
+      nsCString& path = *devices.AppendElement();
+      path.AssignLiteral("/dev/");
+      path.Append(entry->d_name);
+      if (single || devices.Length() == kV4L2BatchSize) {
+        probe();
+      }
     }
   }
+  probe();
   closedir(dir);
 #endif  // MOZ_ENABLE_V4L2
 }
@@ -887,32 +911,9 @@ void GfxInfo::GetDataVulkan() {
 #endif
 }
 
-// Check the capabilities of a single V4L2 device.  If the device doesn't work
-// or doesn't support any codecs we recognise, then we just ignore it.  If it
-// does support recognised codecs then add these codecs to the supported list
-// and mark V4L2 as supported: We only need a single working device to enable
-// V4L2, when we come to decode FFmpeg will probe all the devices and choose
-// the appropriate one.
-void GfxInfo::V4L2ProbeDevice(nsCString& dev) {
-  char* v4l2Data = nullptr;
-  auto free = mozilla::MakeScopeExit([&] { g_free((void*)v4l2Data); });
-
-  int v4l2Pipe = -1;
-  int v4l2PID = 0;
-  const char* args[] = {"v4l2", "-d", dev.get(), nullptr};
-  v4l2PID = FireTestProcess(GFX_PROBE_BINARY, &v4l2Pipe, args);
-  if (!v4l2PID) {
-    gfxCriticalNote << "Failed to start v4l2test process\n";
-    return;
-  }
-
-  if (!ManageChildProcess("v4l2test", &v4l2PID, &v4l2Pipe, V4L2_TEST_TIMEOUT,
-                          &v4l2Data)) {
-    gfxCriticalNote << "v4l2test: ManageChildProcess failed\n";
-    return;
-  }
-
-  char* bufptr = v4l2Data;
+#ifdef MOZ_ENABLE_V4L2
+static uint32_t ParseV4L2DeviceNative(char* aData) {
+  char* bufptr = aData;
   char* line;
   nsTArray<nsCString> capFormats;
   nsTArray<nsCString> outFormats;
@@ -926,14 +927,14 @@ void GfxInfo::V4L2ProbeDevice(nsCString& dev) {
       line = NS_strtok("\n", &bufptr);
       if (!line) {
         gfxWarning() << "v4l2test: Failed to get V4L2 support\n";
-        return;
+        return 0;
       }
       supported = !strcmp(line, "TRUE");
     } else if (!strcmp(line, "V4L2_CAPTURE_FMTS")) {
       line = NS_strtok("\n", &bufptr);
       if (!line) {
         gfxWarning() << "v4l2test: Failed to get V4L2 CAPTURE formats\n";
-        return;
+        return 0;
       }
       char* capture_fmt;
       while ((capture_fmt = NS_strtok(" ", &line))) {
@@ -943,7 +944,7 @@ void GfxInfo::V4L2ProbeDevice(nsCString& dev) {
       line = NS_strtok("\n", &bufptr);
       if (!line) {
         gfxWarning() << "v4l2test: Failed to get V4L2 OUTPUT formats\n";
-        return;
+        return 0;
       }
       char* output_fmt;
       while ((output_fmt = NS_strtok(" ", &line))) {
@@ -954,47 +955,140 @@ void GfxInfo::V4L2ProbeDevice(nsCString& dev) {
       if (line) {
         gfxWarning() << "v4l2test: " << line << "\n";
       }
-      return;
+      return 0;
     }
   }
 
   // If overall SUPPORTED flag is not TRUE then stop now
   if (!supported) {
-    return;
+    return 0;
   }
 
   // Currently the V4L2 decode platform only supports YUV420 and NV12
   if (!capFormats.Contains("YV12") && !capFormats.Contains("NV12")) {
-    return;
+    return 0;
   }
 
+  uint32_t codecs = 0;
   // Supported codecs
   if (outFormats.Contains("H264")) {
+    codecs |= CODEC_HW_DEC_H264;
+  }
+  if (outFormats.Contains("VP80")) {
+    codecs |= CODEC_HW_DEC_VP8;
+  }
+  if (outFormats.Contains("VP90")) {
+    codecs |= CODEC_HW_DEC_VP9;
+  }
+  if (outFormats.Contains("HEVC")) {
+    codecs |= CODEC_HW_DEC_HEVC;
+  }
+  if (outFormats.Contains("AV01")) {
+    codecs |= CODEC_HW_DEC_AV1;
+  }
+  return codecs;
+}
+
+Maybe<uint32_t> ParseV4L2Report(char* aData, size_t aDevices, bool aUseRust) {
+  if (!aData || !aDevices) {
+    return Nothing();
+  }
+
+  constexpr char delimiter[] = "\nV4L2_END_DEVICE\n";
+  uint32_t codecs = 0;
+  for (size_t i = 0; i < aDevices; ++i) {
+    char* end = strstr(aData, delimiter);
+    if ((aDevices > 1) != bool(end) || end == aData) {
+      return Nothing();
+    }
+    if (end) {
+      *end = '\0';
+    }
+    if (aUseRust) {
+      nsAutoCString warning;
+      nsDependentCString report(aData);
+      codecs |= flaricle_parse_v4l2_device(&report, &warning);
+      if (!warning.IsEmpty()) {
+        gfxWarning() << "v4l2test: " << warning.get() << "\n";
+      }
+    } else {
+      codecs |= ParseV4L2DeviceNative(aData);
+    }
+    if (end) {
+      aData = end + sizeof(delimiter) - 1;
+    }
+  }
+  if (aDevices > 1 && *aData) {
+    return Nothing();
+  }
+  return Some(codecs);
+}
+
+// Check the capabilities of each V4L2 device.  If the device doesn't work
+// or doesn't support any codecs we recognise, then we just ignore it.  If it
+// does support recognised codecs then add these codecs to the supported list
+// and mark V4L2 as supported: We only need a single working device to enable
+// V4L2, when we come to decode FFmpeg will probe all the devices and choose
+// the appropriate one.
+bool GfxInfo::V4L2ProbeDevices(Span<const nsCString> aDevices, bool aUseRust,
+                               bool aFastWait) {
+  char* v4l2Data = nullptr;
+  auto free = mozilla::MakeScopeExit([&] { g_free((void*)v4l2Data); });
+
+  int v4l2Pipe = -1;
+  int v4l2PID = 0;
+  MOZ_ASSERT(!aDevices.IsEmpty() && aDevices.Length() <= kV4L2BatchSize);
+  const char* args[2 * kV4L2BatchSize + 2] = {"v4l2"};
+  size_t index = 1;
+  for (const auto& device : aDevices) {
+    args[index++] = "-d";
+    args[index++] = device.get();
+  }
+  v4l2PID = FireTestProcess(GFX_PROBE_BINARY, &v4l2Pipe, args);
+  if (!v4l2PID) {
+    gfxCriticalNote << "Failed to start v4l2test process\n";
+    return false;
+  }
+
+  if (!ManageChildProcess("v4l2test", &v4l2PID, &v4l2Pipe, V4L2_TEST_TIMEOUT,
+                          &v4l2Data, aFastWait)) {
+    gfxCriticalNote << "v4l2test: ManageChildProcess failed\n";
+    return false;
+  }
+
+  auto codecs = ParseV4L2Report(v4l2Data, aDevices.Length(), aUseRust);
+  if (codecs.isNothing()) {
+    return false;
+  }
+  // Supported codecs
+  if (*codecs & CODEC_HW_DEC_H264) {
     mIsV4L2Supported = Some(true);
     media::MCSInfo::AddSupport(media::MediaCodecsSupport::H264HardwareDecode);
     mV4L2SupportedCodecs |= CODEC_HW_DEC_H264;
   }
-  if (outFormats.Contains("VP80")) {
+  if (*codecs & CODEC_HW_DEC_VP8) {
     mIsV4L2Supported = Some(true);
     media::MCSInfo::AddSupport(media::MediaCodecsSupport::VP8HardwareDecode);
     mV4L2SupportedCodecs |= CODEC_HW_DEC_VP8;
   }
-  if (outFormats.Contains("VP90")) {
+  if (*codecs & CODEC_HW_DEC_VP9) {
     mIsV4L2Supported = Some(true);
     media::MCSInfo::AddSupport(media::MediaCodecsSupport::VP9HardwareDecode);
     mV4L2SupportedCodecs |= CODEC_HW_DEC_VP9;
   }
-  if (outFormats.Contains("HEVC")) {
+  if (*codecs & CODEC_HW_DEC_HEVC) {
     mIsV4L2Supported = Some(true);
     media::MCSInfo::AddSupport(media::MediaCodecsSupport::HEVCHardwareDecode);
     mV4L2SupportedCodecs |= CODEC_HW_DEC_HEVC;
   }
-  if (outFormats.Contains("AV01")) {
+  if (*codecs & CODEC_HW_DEC_AV1) {
     mIsV4L2Supported = Some(true);
     media::MCSInfo::AddSupport(media::MediaCodecsSupport::AV1HardwareDecode);
     mV4L2SupportedCodecs |= CODEC_HW_DEC_AV1;
   }
+  return true;
 }
+#endif
 
 const nsTArray<RefPtr<GfxDriverInfo>>& GfxInfo::GetGfxDriverInfo() {
   if (!sDriverInfo->Length()) {

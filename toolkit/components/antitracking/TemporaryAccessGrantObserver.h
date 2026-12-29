@@ -61,21 +61,23 @@ class TemporaryAccessGrantObserver final : public nsIObserver, public nsINamed {
   NS_DECL_NSIOBSERVER
   NS_DECL_NSINAMED
 
-  static void Create(PermissionManager* aPM, nsIPrincipal* aPrincipal,
-                     const nsACString& aType);
+  static bool HasPendingGrants() {
+    return sObservers && !sObservers->IsEmpty();
+  }
 
-  void SetTimer(nsITimer* aTimer);
+  static nsresult Create(PermissionManager* aPM, nsIPrincipal* aPrincipal,
+                         const nsACString& aType, int64_t aDeadline = 0);
 
  private:
   TemporaryAccessGrantObserver(PermissionManager* aPM, nsIPrincipal* aPrincipal,
-                               const nsACString& aType);
+                               const nsACString& aType, bool aTimedSession);
   ~TemporaryAccessGrantObserver() = default;
 
  private:
   using ObserversTable =
       nsTHashMap<TemporaryAccessGrantCacheKey, nsCOMPtr<nsITimer>>;
   static StaticAutoPtr<ObserversTable> sObservers;
-  nsCOMPtr<nsITimer> mTimer;
+  const bool mTimedSession;
   RefPtr<PermissionManager> mPM;
   nsCOMPtr<nsIPrincipal> mPrincipal;
   nsCString mType;

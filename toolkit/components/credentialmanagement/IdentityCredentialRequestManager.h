@@ -30,6 +30,8 @@ class IdentityCredentialRequestManager final : nsISupports {
                              const nsCString& aToken,
                              const dom::IdentityResolveOptions& aOptions);
 
+  static void CancelPopup(uint64_t aRequestId);
+  static void PopupDiscarded(uint64_t aBrowserId);
   bool IsActivePopup(dom::WebIdentityParent* aPopupWindow);
 
  private:
@@ -37,10 +39,16 @@ class IdentityCredentialRequestManager final : nsISupports {
   IdentityCredentialRequestManager() = default;
   ~IdentityCredentialRequestManager() = default;
 
-  nsTHashMap<uint64_t,
-             RefPtr<MozPromise<std::tuple<nsCString, Maybe<nsCString>>,
-                               nsresult, true>::Private>>
-      mPendingTokenRequests;
+  using TokenPromise =
+      MozPromise<std::tuple<nsCString, Maybe<nsCString>>, nsresult, true>;
+  struct PendingPopup {
+    uint64_t mRequestId;
+    RefPtr<dom::WebIdentityParent> mRequester;
+    nsCOMPtr<nsIPrincipal> mProvider;
+    RefPtr<TokenPromise::Private> mResult;
+  };
+  Maybe<uint64_t> MatchingPopup(dom::WebIdentityParent* aWindow);
+  nsTHashMap<uint64_t, PendingPopup> mPendingTokenRequests;
 };
 
 }  // namespace mozilla

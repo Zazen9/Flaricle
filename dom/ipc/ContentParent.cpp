@@ -75,6 +75,7 @@
 #include "mozilla/StaticPrefs_fission.h"
 #include "mozilla/StaticPrefs_media.h"
 #include "mozilla/StaticPrefs_network.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StaticPrefs_telemetry.h"
 #include "mozilla/StaticPrefs_threads.h"
 #include "mozilla/StaticPrefs_widget.h"
@@ -6632,13 +6633,10 @@ ContentParent::RecvStorageAccessPermissionGrantedForOrigin(
     const StorageAccessPromptChoices& aAllowMode,
     const Maybe<ContentBlockingNotifier::StorageAccessPermissionGrantedReason>&
         aReason,
-    const bool& aFrameOnly,
+    const bool& aFrameOnly, uint64_t aIdentityRequestId,
+    uint64_t aFrameWindowId,
     StorageAccessPermissionGrantedForOriginResolver&& aResolver) {
-  if (aParentContext.IsNullOrDiscarded()) {
-    return IPC_OK();
-  }
-
-  if (!aTrackingPrincipal) {
+  if (aParentContext.IsNullOrDiscarded() || !aTrackingPrincipal) {
     aResolver(false);
     return IPC_OK();
   }
@@ -6654,7 +6652,9 @@ ContentParent::RecvStorageAccessPermissionGrantedForOrigin(
 
   StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
       aTopLevelWindowId, aParentContext.get_canonical(), aTrackingPrincipal,
-      aAllowMode, aFrameOnly)
+      aAllowMode, aFrameOnly,
+      StaticPrefs::privacy_restrict3rdpartystorage_expiration(),
+      aIdentityRequestId, aFrameWindowId)
       ->Then(GetCurrentSerialEventTarget(), __func__,
              [aResolver = std::move(aResolver)](
                  StorageAccessAPIHelper::ParentAccessGrantPromise::

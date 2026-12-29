@@ -59,6 +59,8 @@ extern crate signature_cache;
 extern crate sitecategories;
 extern crate static_prefs;
 extern crate storage;
+#[cfg(all(unix, not(any(target_os = "android", target_vendor = "apple"))))]
+extern crate v4l2_probe;
 extern crate webrender_bindings;
 extern crate xpcom;
 

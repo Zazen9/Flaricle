@@ -3,7 +3,7 @@ import {
   DSContextFooter,
   DSMessageFooter,
 } from "content-src/components/DiscoveryStreamComponents/DSContextFooter/DSContextFooter";
-import { cardContextTypes } from "content-src/components/Card/types.mjs";
+import { cardContextTypes } from "content-src/components/Card/types";
 
 describe("<DSContextFooter>", () => {
   const bookmarkBadge = "bookmark";

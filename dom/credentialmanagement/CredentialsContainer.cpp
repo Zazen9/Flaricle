@@ -203,9 +203,6 @@ already_AddRefed<Promise> CredentialsContainer::Get(
       promise->MaybeRejectWithOperationError("");
       return promise.forget();
     }
-    if (aOptions.mSignal.WasPassed()) {
-      identityHandler->Follow(&aOptions.mSignal.Value());
-    }
     identityHandler->GetCredential(aOptions, IsSameOriginWithAncestors(mParent),
                                    promise);
 

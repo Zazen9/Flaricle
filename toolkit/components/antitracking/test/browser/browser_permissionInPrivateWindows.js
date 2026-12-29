@@ -25,7 +25,11 @@ AntiTracking.runTest(
           Services.perms.EXPIRE_SESSION,
           "Permission must expire at the end of session"
         );
-        is(perm.expireTime, 0, "Permission must have no expiry time");
+        const now = Date.now();
+        ok(
+          perm.expireTime > now && perm.expireTime <= now + 600_000,
+          "Permission must expire within ten minutes"
+        );
       }
     } catch (e) {
       alert(e);

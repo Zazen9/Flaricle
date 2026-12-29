@@ -36,6 +36,8 @@ class Storage : public nsISupports, public nsWrapperCache {
 
   virtual StorageType Type() const = 0;
 
+  bool HasExpiredStorageAccess() const;
+
   virtual bool IsForkOf(const Storage* aStorage) const = 0;
 
   virtual int64_t GetOriginQuotaUsage() const = 0;
@@ -157,6 +159,7 @@ class Storage : public nsISupports, public nsWrapperCache {
   nsCOMPtr<nsPIDOMWindowInner> mWindow;
   nsCOMPtr<nsIPrincipal> mPrincipal;
   nsCOMPtr<nsIPrincipal> mStoragePrincipal;
+  const uint64_t mStorageAccessGeneration;
 
   bool mPrivateBrowsing : 1;
 

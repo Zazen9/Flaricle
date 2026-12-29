@@ -7,6 +7,7 @@
 #include "mozilla/BasePrincipal.h"
 #include "mozilla/Components.h"
 #include "mozilla/dom/Document.h"
+#include "mozilla/dom/WindowContext.h"
 #include "mozilla/net/CookieJarSettings.h"
 #include "mozilla/PermissionManager.h"
 #include "mozilla/StaticPrefs_browser.h"
@@ -255,7 +256,8 @@ static StorageAccess InternalStorageAllowedCheckCached(
 
     Maybe<StorageAccess> storageAccess =
         win->GetStorageAllowedCache(aRejectedReason);
-    if (storageAccess.isSome()) {
+    auto* wc = aWindow->GetWindowContext();
+    if (storageAccess.isSome() && (!wc || !wc->StoragePermissionExpired())) {
       return storageAccess.value();
     }
   }
@@ -815,10 +817,7 @@ bool ShouldAllowAccessFor(nsIChannel* aChannel, nsIURI* aURI,
     }
   }
 
-  nsILoadInfo::StoragePermissionState storageAccess =
-      loadInfo->GetStoragePermission();
-  bool allowed = storageAccess == nsILoadInfo::HasStoragePermission ||
-                 storageAccess == nsILoadInfo::StoragePermissionAllowListed;
+  bool allowed = AntiTrackingUtils::HasActiveStoragePermission(loadInfo);
   if (!allowed) {
     *aRejectedReason = blockedReason;
   }

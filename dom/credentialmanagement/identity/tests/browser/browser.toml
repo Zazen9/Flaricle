@@ -10,6 +10,7 @@ support-files = [
   "server_accounts.json^headers^",
   "server_disconnect.json",
   "server_disconnect.json^headers^",
+  "server_grant_lifecycle.sjs",
   "server_idtoken.json",
   "server_idtoken.json^headers^",
   "server_loginStatus.sjs",
@@ -24,6 +25,9 @@ support-files = [
 ["browser_close_prompt_on_timeout.js"]
 
 ["browser_disconnect.js"]
+
+["browser_identity_storage_lifecycle.js"]
+support-files = ["file_retainedWorkerStorage.js"]
 
 ["browser_loginStatus.js"]
 

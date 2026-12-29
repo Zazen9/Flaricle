@@ -6,18 +6,22 @@ export default {
   testEnvironment: "jsdom",
   moduleDirectories: ["node_modules", "<rootDir>"],
   transform: {
-    "^.+\\.(?:m?jsx?|ts)$": [
+    "^.+\\.(?:m?jsx?|tsx?)$": [
       "babel-jest",
       {
         presets: [
           ["@babel/preset-env", { targets: { node: "current" } }],
-          "@babel/preset-typescript",
+          ["@babel/preset-typescript", { allowDeclareFields: true }],
           ["@babel/preset-react", { runtime: "automatic" }],
         ],
       },
     ],
   },
   moduleNameMapper: {
+    "^resource://newtab/lib/RoutedActions\\.mjs$":
+      "<rootDir>/src/RoutedActions.ts",
+    "^resource://newtab/lib/DiscoveryStreamImpressions\\.sys\\.mjs$":
+      "<rootDir>/src/DiscoveryStreamImpressions.sys.ts",
     "^resource://newtab/(.*)$": "<rootDir>/$1",
     "^resource:///modules/asrouter/(.*)$":
       "<rootDir>/../../components/asrouter/modules/$1",
@@ -33,6 +37,7 @@ export default {
     "content-src/**/*.jsx",
     "content-src/**/*.js",
     "content-src/**/*.ts",
+    "content-src/**/*.tsx",
     "!content-src/**/*.test.*",
   ],
   // projectRoot makes lcov paths relative to the repository root, which the

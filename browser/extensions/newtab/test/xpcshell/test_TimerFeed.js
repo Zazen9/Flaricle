@@ -19,6 +19,19 @@ const PREF_SYSTEM_TIMER_ENABLED = "widgets.system.focusTimer.enabled";
 const PREF_TIMER_SHOW_NOTIFICATIONS =
   "widgets.focusTimer.showSystemNotifications";
 
+add_task(function test_startup_metadata() {
+  const feed = new TimerFeed();
+  const actions = [];
+  feed.store = { dispatch: action => actions.push(action) };
+  for (const isStartup of [true, false]) {
+    feed.update({ duration: 60 }, isStartup);
+    Assert.equal(actions.length, 1);
+    for (const action of actions.splice(0)) {
+      Assert.equal(action.meta.isStartup, isStartup);
+    }
+  }
+});
+
 add_task(async function test_construction() {
   let feed = new TimerFeed();
 

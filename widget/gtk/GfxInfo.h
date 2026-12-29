@@ -7,6 +7,7 @@
 #define WIDGET_GTK_GFXINFO_h_
 
 #include "GfxInfoBase.h"
+#include "mozilla/Span.h"
 #include "nsString.h"
 
 namespace mozilla {
@@ -145,7 +146,8 @@ class GfxInfo final : public GfxInfoBase {
   void GetDataVAAPI();
   void GetDataV4L2();
   void GetDataVulkan();
-  void V4L2ProbeDevice(nsCString& dev);
+  bool V4L2ProbeDevices(Span<const nsCString> aDevices, bool aUseRust,
+                        bool aFastWait);
   void AddCrashReportAnnotations();
 };
 

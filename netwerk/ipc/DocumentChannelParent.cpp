@@ -146,7 +146,7 @@ DocumentChannelParent::RedirectToRealChannel(
   mDocumentLoadListener->SerializeRedirectData(
       args, false, aRedirectFlags, aLoadFlags, std::move(earlyHints),
       aEarlyHintLinkType);
-  return SendRedirectToRealChannel(args, std::move(aStreamFilterEndpoints));
+  return SendRedirectToRealChannel(std::move(args), std::move(aStreamFilterEndpoints));
 }
 
 }  // namespace net

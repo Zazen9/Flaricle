@@ -209,7 +209,7 @@ const TIMESTAMP_MISSING_VALUE = -1;
 
 // The scroll distance in pixels each newtab ping scroll metric reports on,
 // in ascending order. Must stay in sync with SCROLL_TELEMETRY_THRESHOLDS in
-// content-src/components/Base/Base.jsx.
+// content-src/components/Base/Base.tsx.
 const SCROLL_THRESHOLD_METRICS = [
   [50, "scroll"],
   [100, "scroll100"],

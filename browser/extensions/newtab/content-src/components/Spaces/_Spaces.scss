@@ -763,7 +763,7 @@
 }
 
 // Floating arrows: the panel runs from the spaces container's top edge to the
-// bottom of the page. Base.jsx renders this only for that variant. Its
+// bottom of the page. Base.tsx renders this only for that variant. Its
 // containing block is #root, which spans the page's full height, so the box
 // ends exactly at the page bottom with no overflow.
 .spaces-panel-backdrop {

@@ -10,8 +10,6 @@
 #include "mozilla/MozPromise.h"
 #include "mozilla/RefPtr.h"
 #include "mozilla/StaticPrefs_privacy.h"
-#include "nsIURIClassifier.h"
-#include "nsIUrlClassifierFeature.h"
 
 class nsIChannel;
 class nsICookieJarSettings;
@@ -27,12 +25,16 @@ class OriginAttributes;
 
 namespace dom {
 class BrowsingContext;
+class CanonicalBrowsingContext;
 class ContentParent;
 class Document;
+class WebIdentityParent;
 }  // namespace dom
 
 class StorageAccessAPIHelper final {
  public:
+  static void OnTopLevelDiscard(dom::CanonicalBrowsingContext* aContext);
+
   enum StorageAccessPromptChoices { eAllow, eAllowAutoGrant };
 
   // Grant the permission for aOrigin to have access to the first party storage.
@@ -52,8 +54,15 @@ class StorageAccessAPIHelper final {
   //   example.net.
   typedef MozPromise<StorageAccessPromptChoices, bool, true>
       StorageAccessPermissionGrantPromise;
-  typedef std::function<RefPtr<StorageAccessPermissionGrantPromise>()>
-      PerformPermissionGrant;
+  struct PromptDecision {
+    MOZ_IMPLICIT PromptDecision(StorageAccessPromptChoices aChoice,
+                                uint64_t aIdentityRequestId = 0)
+        : mChoice(aChoice), mIdentityRequestId(aIdentityRequestId) {}
+    StorageAccessPromptChoices mChoice;
+    uint64_t mIdentityRequestId;
+  };
+  using PromptPromise = MozPromise<PromptDecision, bool, true>;
+  typedef std::function<RefPtr<PromptPromise>()> PerformPermissionGrant;
   [[nodiscard]] static RefPtr<StorageAccessPermissionGrantPromise>
   AllowAccessForOnParentProcess(
       nsIPrincipal* aPrincipal, dom::BrowsingContext* aParentContext,
@@ -81,14 +90,17 @@ class StorageAccessAPIHelper final {
       nsIPrincipal* aParentPrincipal, nsIPrincipal* aTrackingPrincipal,
       StorageAccessPromptChoices aAllowMode, bool aFrameOnly,
       uint64_t aExpirationTime =
-          StaticPrefs::privacy_restrict3rdpartystorage_expiration());
+          StaticPrefs::privacy_restrict3rdpartystorage_expiration(),
+      dom::WebIdentityParent* aIdentityRequest = nullptr,
+      dom::BrowsingContext* aParentContext = nullptr);
 
   static RefPtr<ParentAccessGrantPromise> SaveAccessForOriginOnParentProcess(
       uint64_t aTopLevelWindowId, dom::BrowsingContext* aParentContext,
       nsIPrincipal* aTrackingPrincipal, StorageAccessPromptChoices aAllowMode,
       bool aFrameOnly,
       uint64_t aExpirationTime =
-          StaticPrefs::privacy_restrict3rdpartystorage_expiration());
+          StaticPrefs::privacy_restrict3rdpartystorage_expiration(),
+      uint64_t aIdentityRequestId = 0, uint64_t aFrameWindowId = 0);
 
   // This function checks if the document has explicit permission either to
   // allow or deny access to cookies. This may be because of the "cookie"
@@ -219,19 +231,6 @@ class StorageAccessAPIHelper final {
 
   static void UpdateAllowAccessOnParentProcess(
       dom::BrowsingContext* aParentContext, const nsACString& aTrackingOrigin);
-};
-
-class StorageAccessGrantTelemetryClassification
-    : public nsIUrlClassifierFeatureCallback {
- private:
-  uint16_t mType;
-  explicit StorageAccessGrantTelemetryClassification(uint16_t aType);
-  virtual ~StorageAccessGrantTelemetryClassification() = default;
-
- public:
-  NS_DECL_ISUPPORTS
-  NS_DECL_NSIURLCLASSIFIERFEATURECALLBACK
-  static void MaybeReportTracker(uint16_t aType, nsIURI* aURI);
 };
 
 }  // namespace mozilla

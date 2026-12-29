@@ -39,10 +39,14 @@ AntiTracking.runTest(
             }
             is(
               perm.expireType,
-              Services.perms.EXPIRE_TIME,
-              "Permission must expire at a specific time"
+              Services.perms.EXPIRE_SESSION,
+              "Permission must be session-only"
             );
-            ok(perm.expireTime > 0, "Permission must have a expiry time");
+            const now = Date.now();
+            ok(
+              perm.expireTime > now && perm.expireTime <= now + 600_000,
+              "Permission must expire within ten minutes"
+            );
           }
 
           sendAsyncMessage("done");
@@ -82,10 +86,14 @@ AntiTracking.runTest(
           }
           is(
             perm.expireType,
-            Services.perms.EXPIRE_TIME,
-            "Permission must expire at a specific time"
+            Services.perms.EXPIRE_SESSION,
+            "Permission must be session-only"
           );
-          ok(perm.expireTime > 0, "Permission must have a expiry time");
+          const now = Date.now();
+          ok(
+            perm.expireTime > now && perm.expireTime <= now + 600_000,
+            "Permission must expire within ten minutes"
+          );
         }
       }
     } catch (e) {

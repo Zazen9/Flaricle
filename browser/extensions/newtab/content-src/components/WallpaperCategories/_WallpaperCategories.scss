@@ -234,7 +234,7 @@
       gap: var(--space-large);
       padding: 0;
       grid-auto-rows: auto;
-      // Set inline by WallpaperCategories.jsx, which also uses it for the
+      // Set inline by WallpaperCategories.tsx, which also uses it for the
       // arrow keys, so the two cannot drift apart.
       grid-template-columns: repeat(var(--your-images-columns, 3), 1fr);
 

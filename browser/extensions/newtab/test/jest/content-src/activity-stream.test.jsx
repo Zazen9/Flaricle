@@ -4,10 +4,10 @@
 
 import { actionTypes as at } from "common/Actions.mjs";
 import { renderCache, renderWithoutState } from "content-src/activity-stream";
-import { initStore } from "content-src/lib/init-store.mjs";
+import { initStore } from "content-src/lib/init-store";
 
 jest.mock("content-src/components/Base/Base", () => ({ Base: () => null }));
-jest.mock("content-src/lib/init-store.mjs", () => ({ initStore: jest.fn() }));
+jest.mock("content-src/lib/init-store", () => ({ initStore: jest.fn() }));
 jest.mock("react-dom", () => ({
   createRoot: () => ({ render: jest.fn() }),
 }));

@@ -735,6 +735,59 @@ const MR_ABOUT_WELCOME_DEFAULT = {
       },
     },
     {
+      id: "AW_FLARICLE_EXTENSIONS",
+      targeting: "!isPrivateWindow",
+      content: {
+        position: "center-large",
+        progress_bar: true,
+        logo: {},
+        title: { string_id: "flaricle-onboarding-extensions-title" },
+        subtitle: { string_id: "flaricle-onboarding-extensions-description" },
+        tiles: {
+          type: "multiselect",
+          data: [
+            {
+              id: "flaricle-bitwarden",
+              defaultValue: false,
+              label: { string_id: "flaricle-onboarding-bitwarden" },
+              checkedAction: {
+                type: "OPEN_URL",
+                data: {
+                  args: "https://addons.mozilla.org/firefox/addon/bitwarden-password-manager/",
+                  where: "tab",
+                },
+              },
+            },
+            {
+              id: "flaricle-adguard",
+              defaultValue: false,
+              label: { string_id: "flaricle-onboarding-adguard" },
+              checkedAction: {
+                type: "OPEN_URL",
+                data: {
+                  args: "https://addons.mozilla.org/firefox/addon/adguard-adblocker/",
+                  where: "tab",
+                },
+              },
+            },
+          ],
+        },
+        primary_button: {
+          label: { string_id: "flaricle-onboarding-extensions-review" },
+          action: {
+            type: "MULTI_ACTION",
+            collectSelect: true,
+            data: { actions: [], orderedExecution: true },
+            navigate: true,
+          },
+        },
+        secondary_button: {
+          label: { string_id: "mr2022-onboarding-secondary-skip-button-label" },
+          action: { navigate: true },
+        },
+      },
+    },
+    {
       id: "AW_GRATITUDE",
       content: {
         fullscreen: true,

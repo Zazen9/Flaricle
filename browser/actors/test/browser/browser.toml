@@ -1,5 +1,8 @@
 [DEFAULT]
 
+["browser_flaricle_page_prompts.js"]
+support-files = ["page_prompts.html"]
+
 ["browser_nested_link_clicks.js"]
 
 ["browser_untrusted_click_event.js"]

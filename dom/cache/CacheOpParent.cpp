@@ -69,8 +69,8 @@ void CacheOpParent::Execute(SafeRefPtr<cache::Manager> aManager) {
           DeserializeCacheStream(list[i].response().body()));
     }
 
-    mManager->ExecutePutAll(this, mCacheId, args.requestResponseList(),
-                            requestStreamList, responseStreamList);
+    mManager->ExecutePutAll(this, mCacheId, args, requestStreamList,
+                            responseStreamList);
     return;
   }
 

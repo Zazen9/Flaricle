@@ -158,6 +158,7 @@ EXPORTS.mozilla += [
     "LoadInfo.h",
     "LoadTainting.h",
     "nsRedirectHistoryEntry.h",
+    "TimedStoragePermission.h",
 ]
 
 EXPORTS.mozilla.net += [
@@ -254,6 +255,7 @@ UNIFIED_SOURCES += [
     "SSLTokensCache.cpp",
     "SuspendableChannelWrapper.cpp",
     "ThrottleQueue.cpp",
+    "TimedStoragePermission.cpp",
     "TLSServerSocket.cpp",
     "TRRLoadInfo.cpp",
 ]

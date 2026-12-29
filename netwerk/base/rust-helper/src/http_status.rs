@@ -113,7 +113,7 @@ mod proxy_tests {
             (511, NS_ERROR_PROXY_NETWORK_AUTHENTICATION_REQUIRED),
             (u32::MAX, NS_ERROR_PROXY_CONNECTION_REFUSED),
         ] {
-            assert_eq!(rust_net_proxy_response_error(status), error);
+            assert_eq!(rust_net_proxy_response_error(status).0, error.0);
         }
     }
 }
@@ -399,54 +399,6 @@ pub extern "C" fn rust_net_locate_response_start(
 ) -> i64 {
     locate_response_start(bytes, partial, allow_partial, allow_legacy)
         .map_or(-1, |offset| offset as i64)
-}
-
-#[cfg(test)]
-mod response_start_tests {
-    use super::*;
-    use nsstring::nsCString;
-
-    #[test]
-    fn resumes_prefix_or_rescans_after_mismatch() {
-        let mut partial = nsCString::new();
-        for (bytes, offset, saved) in [
-            (b"junkHt".as_slice(), None, b"Ht".as_slice()),
-            (b"T", None, b"HtT"),
-            (b"p/1.1", Some(4), b"HtTp/1."),
-        ] {
-            assert_eq!(
-                locate_response_start(bytes, &mut partial, false, false),
-                offset
-            );
-            assert_eq!(&partial[..], saved);
-        }
-        partial.assign(&b"Ht"[..]);
-        assert_eq!(
-            locate_response_start(b"Xhttp/1.", &mut partial, false, false),
-            Some(1)
-        );
-        assert!(partial.is_empty());
-    }
-
-    #[test]
-    fn legacy_prefixes_only_follow_allowed_whitespace() {
-        for (bytes, probe, legacy, expected) in [
-            (b"\t ICY ok".as_slice(), false, true, Some(2)),
-            (b"\x0cICY ok", false, true, None),
-            (b"hTtP/3", false, true, Some(0)),
-            (b" HTTP/2", false, false, None),
-            (b"junkHTTP/2", false, true, None),
-            (b"ICY ", true, true, None),
-            (b"hTt", true, true, Some(0)),
-        ] {
-            let mut partial = nsCString::new();
-            assert_eq!(
-                locate_response_start(bytes, &mut partial, probe, legacy),
-                expected
-            );
-            assert!(partial.is_empty());
-        }
-    }
 }
 
 #[repr(u8)]

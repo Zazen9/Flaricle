@@ -6,7 +6,7 @@ import {
   ASROUTER_NEWTAB_MESSAGE_POSITIONS,
   shouldShowOMCHighlight,
   shouldShowASRouterNewTabMessage,
-} from "content-src/lib/asrouter-message-utils.mjs";
+} from "content-src/lib/asrouter-message-utils";
 
 const { ABOVE_TOPSITES, ABOVE_WIDGETS, ABOVE_CONTENT_FEED } =
   ASROUTER_NEWTAB_MESSAGE_POSITIONS;

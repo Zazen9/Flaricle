@@ -236,7 +236,7 @@ describe("isSideBySideActive", () => {
   });
 
   // Goes through isWidgetsContainerVisible, so the keys the hand-rolled copies in
-  // DiscoveryStreamBase.jsx and selectLayoutRender.mjs miss still count.
+  // DiscoveryStreamBase.tsx and selectLayoutRender.ts miss still count.
   it("is true when widgets are enabled only via trainhopConfig.widgetsSettings", () => {
     expect(
       isSideBySideActive({
@@ -817,7 +817,7 @@ describe("the thematic spaces variant", () => {
 
     // The overrides are scoped to a spaces variant, so these layouts are
     // unaffected by them.
-    // Widgets.jsx asks without the feed, and a false here would show the size
+    // Widgets.tsx asks without the feed, and a false here would show the size
     // toggle in the header where the add button belongs.
     it("is true without the feed state, which asks only about the layout", () => {
       expect(isSpacesActive(thematic)).toBe(true);

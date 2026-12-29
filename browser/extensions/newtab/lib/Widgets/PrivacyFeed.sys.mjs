@@ -475,7 +475,7 @@ export class PrivacyFeed {
   // opened. That's deliberate given the preload/rehydration model:
   // NEW_TAB_INIT fires while the tab is a preloaded, not-yet-rehydrated
   // browser, and content's rehydrationMiddleware drops any content-bound action
-  // received before rehydration (init-store.mjs). A one-shot OnlyToOneContent
+  // received before rehydration (init-store.ts). A one-shot OnlyToOneContent
   // aimed at that port is therefore dropped and never re-sent, so the message
   // never appears. A broadcast reaches each tab on a later new-tab/tick once it
   // has rehydrated. Making the decision truly per-tab (Dré, D309610) requires

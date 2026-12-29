@@ -368,6 +368,10 @@ mod content_length_tests {
     use super::{comparable_content_length, range_size, response_content_length};
     use nserror::{NS_ERROR_ILLEGAL_VALUE, NS_ERROR_NOT_AVAILABLE};
 
+    fn parsed_length(field: &[u8]) -> Result<i64, u32> {
+        response_content_length(field).map_err(|error| error.0)
+    }
+
     #[test]
     fn cross_line_comparison() {
         assert_eq!(comparable_content_length(b" 07, 07, \t"), b"07");
@@ -388,21 +392,18 @@ mod content_length_tests {
 
     #[test]
     fn repeated_values_require_identical_spelling() {
-        assert_eq!(response_content_length(b" 012,\t012 "), Ok(12));
+        assert_eq!(parsed_length(b" 012,\t012 "), Ok(12));
         for field in [b"012,12".as_slice(), b"12,", b"invalid,12"] {
-            assert_eq!(response_content_length(field), Err(NS_ERROR_ILLEGAL_VALUE));
+            assert_eq!(parsed_length(field), Err(NS_ERROR_ILLEGAL_VALUE.0));
         }
     }
 
     #[test]
     fn numeric_boundaries() {
-        assert_eq!(
-            response_content_length(b"9223372036854775807"),
-            Ok(i64::MAX)
-        );
-        assert_eq!(response_content_length(b"-00"), Ok(0));
-        assert_eq!(response_content_length(b"\x0b+12"), Ok(12));
-        assert_eq!(response_content_length(b"42\0suffix"), Ok(42));
+        assert_eq!(parsed_length(b"9223372036854775807"), Ok(i64::MAX));
+        assert_eq!(parsed_length(b"-00"), Ok(0));
+        assert_eq!(parsed_length(b"\x0b+12"), Ok(12));
+        assert_eq!(parsed_length(b"42\0suffix"), Ok(42));
         for field in [
             b"".as_slice(),
             b",",
@@ -411,7 +412,7 @@ mod content_length_tests {
             b"9223372036854775808",
             b"1\x0c",
         ] {
-            assert_eq!(response_content_length(field), Err(NS_ERROR_NOT_AVAILABLE));
+            assert_eq!(parsed_length(field), Err(NS_ERROR_NOT_AVAILABLE.0));
         }
     }
 }

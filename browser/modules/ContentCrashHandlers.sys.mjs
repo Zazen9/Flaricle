@@ -689,7 +689,10 @@ export var TabCrashHandler = {
     }
 
     let dumpID = this.getDumpID(browser);
-    if (!dumpID) {
+    if (
+      !dumpID ||
+      !Services.prefs.getBoolPref("browser.crashReports.submitEnabled", true)
+    ) {
       return {
         hasReport: false,
       };

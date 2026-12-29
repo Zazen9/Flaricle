@@ -54,6 +54,10 @@ EXPORTS.mozilla += [
     "WidgetUtilsGtk.h",
 ]
 
+if CONFIG["COMPILE_ENVIRONMENT"] and CONFIG["MOZ_ENABLE_V4L2"]:
+    EXPORTS.mozilla.widget += ["!V4L2ProbeFFI.h"]
+    CbindgenHeader("V4L2ProbeFFI.h", inputs=["v4l2-probe"])
+
 EXPORTS.mozilla.widget += [
     "BufferSurface.h",
     "CompositorWidgetChild.h",
@@ -288,5 +292,6 @@ SOURCE_HEADERS += [
     "PangoAttrProxy.h",
     "ScreenHelperGTK.h",
     "TaskbarProgress.h",
+    "V4L2Report.h",
     "WakeLockListener.h",
 ]

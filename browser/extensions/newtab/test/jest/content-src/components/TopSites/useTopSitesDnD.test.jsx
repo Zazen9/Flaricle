@@ -3,7 +3,7 @@
  * You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { act, renderHook } from "@testing-library/react";
-import { useTopSitesDnD } from "content-src/components/TopSites/useTopSitesDnD.jsx";
+import { useTopSitesDnD } from "content-src/components/TopSites/useTopSitesDnD";
 import { buildTopSitesList } from "content-src/components/TopSites/TopSiteListContainer";
 import { isSponsored } from "content-src/components/TopSites/TopSitesConstants";
 

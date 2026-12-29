@@ -142,6 +142,10 @@ class nsHttpHeaderArray {
     nsCString value;
     HeaderVariety variety = eVarietyUnknown;
 
+    bool IsResponseOnly() const {
+      return variety == eVarietyResponse || variety == eVarietyResponseOverride;
+    }
+
     struct MatchHeader {
       bool Equals(const nsEntry& aEntry, const nsHttpAtom& aHeader) const {
         return aEntry.header == aHeader;

@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <getopt.h>
+#include <vector>
 
 #if defined(MOZ_ASAN) || defined(FUZZING)
 #  include <signal.h>
@@ -22,7 +23,7 @@ int vaapitest(const char* aDrmDevice);
 #endif
 
 #ifdef MOZ_ENABLE_V4L2
-int v4l2test(const char* aDevice);
+int v4l2test(const std::vector<const char*>& aDevices);
 #endif
 
 #ifdef MOZ_ENABLE_VULKAN_VIDEO
@@ -42,7 +43,7 @@ static void PrintUsage() {
       "  vaapi -d <drm_device>     probe VA-API video decode/encode\n"
 #endif
 #ifdef MOZ_ENABLE_V4L2
-      "  v4l2 -d <device>          probe V4L2-M2M video decode\n"
+      "  v4l2 -d <device> ...      probe V4L2-M2M video decode\n"
 #endif
 #ifdef MOZ_ENABLE_VULKAN_VIDEO
       "  vulkan [-d <drm_device>]  probe Vulkan video decode\n"
@@ -118,11 +119,11 @@ static int RunV4l2(int argc, char** argv) {
                                  {nullptr, 0, nullptr, 0}};
   int c;
   optind = 1;
-  const char* device = nullptr;
+  std::vector<const char*> devices;
   while ((c = getopt_long(argc, argv, "hd:", longOptions, nullptr)) != -1) {
     switch (c) {
       case 'd':
-        device = optarg;
+        devices.push_back(optarg);
         break;
       case 'h':
         PrintUsage();
@@ -131,11 +132,11 @@ static int RunV4l2(int argc, char** argv) {
         break;
     }
   }
-  if (!device) {
+  if (devices.empty()) {
     PrintUsage();
     return 1;
   }
-  return v4l2test(device);
+  return v4l2test(devices);
 }
 #endif
 

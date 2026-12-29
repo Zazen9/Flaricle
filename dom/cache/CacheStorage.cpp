@@ -394,7 +394,8 @@ already_AddRefed<Promise> CacheStorage::Open(const nsAString& aKey,
 
   auto entry = std::make_unique<Entry>();
   entry->mPromise = promise;
-  entry->mArgs = StorageOpenArgs(nsString(aKey));
+  entry->mArgs = StorageOpenArgs(
+      nsString(aKey), StorageAccessGrant::GenerationOf(mStorageAccessGrant));
 
   RunRequest(std::move(entry));
 
@@ -423,7 +424,8 @@ already_AddRefed<Promise> CacheStorage::Delete(const nsAString& aKey,
 
   auto entry = std::make_unique<Entry>();
   entry->mPromise = promise;
-  entry->mArgs = StorageDeleteArgs(nsString(aKey));
+  entry->mArgs = StorageDeleteArgs(
+      nsString(aKey), StorageAccessGrant::GenerationOf(mStorageAccessGrant));
 
   RunRequest(std::move(entry));
 
@@ -552,7 +554,12 @@ void CacheStorage::RunRequest(UniquePtr<Entry> aEntry) {
     }
   }
 
-  mActor->ExecuteOp(mGlobal, aEntry->mPromise, this, args.SendAsOpArgs());
+  if (mStorageAccessGrant && mStorageAccessGrant->IsRevoked()) {
+    aEntry->mPromise->MaybeReject(NS_ERROR_DOM_SECURITY_ERR);
+    return;
+  }
+  mActor->ExecuteOp(mGlobal, aEntry->mPromise, this, args.SendAsOpArgs(),
+                    mStorageAccessGrant);
 }
 
 OpenMode CacheStorage::GetOpenMode() const {
@@ -562,7 +569,8 @@ OpenMode CacheStorage::GetOpenMode() const {
 bool CacheStorage::HasStorageAccess(UseCounter aLabel,
                                     UseCounterWorker aLabelWorker) const {
   NS_ASSERT_OWNINGTHREAD(CacheStorage);
-  if (NS_WARN_IF(!mGlobal)) {
+  if (NS_WARN_IF(!mGlobal) ||
+      (mStorageAccessGrant && mStorageAccessGrant->IsRevoked())) {
     return false;
   }
 

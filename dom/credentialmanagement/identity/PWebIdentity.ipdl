@@ -47,9 +47,9 @@ async protocol PWebIdentity {
   manager PWindowGlobal;
 
   parent:
-    async RequestCancel();
+    async RequestCancel(uint64_t generation);
 
-    async GetIdentityCredential(IdentityCredentialRequestOptions aOptions,
+    async GetIdentityCredential(uint64_t generation, IdentityCredentialRequestOptions aOptions,
                                 CredentialMediationRequirement aMediationRequirement,
                                 bool aHasUserActivation)
       returns (WebIdentityGetCredentialResponse response);
@@ -65,7 +65,7 @@ async protocol PWebIdentity {
     async IsActiveContinuationWindow() returns (bool result);
 
   child:
-    async OpenContinuationWindow(nsIURI aContinueURI) returns (OpenContinuationWindowResponse response);
+    async OpenContinuationWindow(uint64_t generation, nsIURI aContinueURI) returns (OpenContinuationWindowResponse response);
 
     async __delete__();
 };

@@ -42,6 +42,8 @@ skip-if = [
 
 ["test_distribution_observer.js"]
 
+["test_flaricle_privacy_defaults.js"]
+
 ["test_profileDataUpgrade_cookieBannerData.js"]
 
 ["test_profileDataUpgrade_duplicateCookiePerms.js"]

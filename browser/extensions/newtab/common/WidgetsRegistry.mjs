@@ -7,10 +7,10 @@
  *
  * WHY THIS EXISTS
  * Previously, every widget was hardcoded in three places: the render loop in
- * Widgets.jsx, the hideAllWidgets handler, and the toggleMaximize handler.
+ * Widgets.tsx, the hideAllWidgets handler, and the toggleMaximize handler.
  * Adding or removing a widget required edits in all three spots and was easy
  * to get out of sync. This registry replaces those hardcoded lists so that
- * Widgets.jsx, WidgetsSidebar.jsx, and any future consumers share one
+ * Widgets.tsx, WidgetsSidebar.tsx, and any future consumers share one
  * authoritative definition.
  *
  * HOW IT WORKS
@@ -60,9 +60,9 @@
  *    Set telemetryName to the snake_case Glean name for this widget.
  * 2. Export its pref key constants from this file.
  * 3. Register both prefs (enabled + size) in lib/ActivityStream.sys.mjs.
- * 4. Add the component to WIDGET_ROW_COMPONENTS in WidgetsComponentRegistry.jsx.
+ * 4. Add the component to WIDGET_ROW_COMPONENTS in WidgetsComponentRegistry.tsx.
  * 5. If it has a sidebar variant, set hasSidebar: true and add its component
- *    to WIDGET_SIDEBAR_COMPONENTS in WidgetsComponentRegistry.jsx.
+ *    to WIDGET_SIDEBAR_COMPONENTS in WidgetsComponentRegistry.tsx.
  * 6. Add its Customize panel label to
  *    browser/locales/en-US/browser/newtab/newtab.ftl as an attribute-only
  *    message (.label = ...), alongside the other newtab-custom-widget-*-toggle
@@ -74,7 +74,7 @@
  *    predate this rule.
  *
  *    The customize panel toggle is generated from the entry, so
- *    WidgetsManagementPanel.jsx needs no edit.
+ *    WidgetsManagementPanel.tsx needs no edit.
  *
  * RETIRING A WIDGET
  * Set retired: true on its entry. Turn its feed off separately in
@@ -89,7 +89,7 @@
  * 3. Update components to call the helper instead of reading the pref directly.
  *
  * DEVTOOLS ADMIN INTEGRATION
- * The New Tab admin devtools panel (DiscoveryStreamAdmin.jsx, shown when
+ * The New Tab admin devtools panel (DiscoveryStreamAdmin.tsx, shown when
  * browser.newtabpage.activity-stream.asrouter.devtoolsEnabled is true) drives a
  * "Widgets" section directly off this registry: it maps WIDGET_REGISTRY to render
  * one system-enable toggle per widget (from systemEnabledPref), plus "Enable all"
@@ -99,7 +99,7 @@
  * To expose an extra pref-gated widget feature in that panel (e.g. an internal
  * feature that defaults off but QA/devs want to flip, such as
  * widgets.privacy.showVpnMessages), add an entry to the hand-maintained
- * WIDGET_EXTRA_FEATURES map in DiscoveryStreamAdmin.jsx keyed by widget id:
+ * WIDGET_EXTRA_FEATURES map in DiscoveryStreamAdmin.tsx keyed by widget id:
  *   privacy: [{ pref: "widgets.privacy.showVpnMessages", label: "VPN messages" }]
  * Each entry becomes a boolean toggle nested under that widget's row. This map is
  * intentionally kept in the devtools component, not the registry, so shipping code
@@ -948,7 +948,7 @@ export function isWidgetToggleVisible(widget, prefs) {
  * Returns true if Weather may be shown at all: when system.showWeather,
  * trainhopConfig.widgetWeather.visible or trainhopConfig.weather.enabled is
  * set, or when widgetsSettings.weatherVisible
- * overrides both. Base.jsx uses it for the customize menu's Weather row and
+ * overrides both. Base.tsx uses it for the customize menu's Weather row and
  * the page-level Weather styling; the widgets panel uses it for its Weather
  * toggle.
  *

@@ -4,6 +4,7 @@
 
 #include "DocumentChannelChild.h"
 
+#include "mozilla/LoadInfo.h"
 #include "mozilla/ScopeExit.h"
 #include "mozilla/StaticPrefs_fission.h"
 #include "mozilla/dom/ContentChild.h"
@@ -257,6 +258,9 @@ IPCResult DocumentChannelChild::RecvRedirectToRealChannel(
   MOZ_ALWAYS_SUCCEEDS(LoadInfoArgsToLoadInfo(
       aArgs.loadInfo(), RemoteType::NotRemote(), cspToInheritLoadingDocument,
       getter_AddRefs(loadInfo)));
+
+  static_cast<mozilla::net::LoadInfo*>(loadInfo.get())
+      ->MapTimedDocumentGrant(aArgs.timedGrantHandle());
 
   // The parent process has already validated this PrincipalToInherit.
   if (nsCOMPtr<nsIPrincipal> principalToInherit =

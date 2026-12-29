@@ -7,7 +7,7 @@ import {
   captureSlotRects,
   cursorToSlot,
   usePointerReorder,
-} from "content-src/lib/usePointerReorder.jsx";
+} from "content-src/lib/usePointerReorder";
 
 const ORDER = ["a", "b", "c"];
 

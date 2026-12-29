@@ -4,7 +4,7 @@
 
 import { readFileSync } from "fs";
 import path from "path";
-import { CLOCK_CITIES } from "content-src/components/Widgets/Clocks/ClockCityRegistry.mjs";
+import { CLOCK_CITIES } from "content-src/components/Widgets/Clocks/ClockCityRegistry";
 
 const NEWTAB_ROOT = path.resolve(__dirname, "../../../../..");
 const ftl = readFileSync(

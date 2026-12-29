@@ -33,6 +33,7 @@
 #include "mozilla/dom/AtomList.h"
 #include "mozilla/dom/BindingUtils.h"
 #include "mozilla/dom/Document.h"
+#include "mozilla/dom/WindowContext.h"
 #include "mozilla/dom/ErrorEventBinding.h"
 #include "mozilla/dom/EventTargetBinding.h"
 #include "mozilla/dom/FetchUtil.h"
@@ -2001,15 +2002,15 @@ void RuntimeService::ResumeWorkersForWindow(const nsPIDOMWindowInner& aWindow) {
   }
 }
 
-void RuntimeService::PropagateStorageAccessPermissionGranted(
-    const nsPIDOMWindowInner& aWindow) {
+void RuntimeService::PropagateStorageAccessPermissionChanged(
+    const nsPIDOMWindowInner& aWindow, WorkerStorageAccessState aState) {
   AssertIsOnMainThread();
   MOZ_ASSERT_IF(aWindow.GetExtantDoc(), aWindow.GetExtantDoc()
                                             ->CookieJarSettings()
                                             ->GetRejectThirdPartyContexts());
 
   for (WorkerPrivate* const worker : GetWorkersForWindow(aWindow)) {
-    worker->PropagateStorageAccessPermissionGranted();
+    worker->PropagateStorageAccessPermissionChanged(aState);
   }
 }
 
@@ -2600,8 +2601,20 @@ void ResumeWorkersForWindow(const nsPIDOMWindowInner& aWindow) {
   }
 }
 
-void PropagateStorageAccessPermissionGrantedToWorkers(
-    const nsPIDOMWindowInner& aWindow) {
+WorkerStorageAccessState WorkerStorageAccessState::FromDocument(
+    Document* aDocument, StorageAccess aAccess) {
+  AssertIsOnMainThread();
+  const bool granted =
+      aDocument && aDocument->UsingStorageAccess() &&
+      StorageAllowedForDocument(aDocument) == StorageAccess::eAllow;
+  auto* context = granted ? aDocument->GetWindowContext() : nullptr;
+  return {aAccess, aDocument && aDocument->UseRegularPrincipal(), granted,
+          context ? context->GetStoragePermissionDeadline() : 0,
+          context ? context->TimedDocumentGrant() : nullptr};
+}
+
+void PropagateStorageAccessPermissionChangedToWorkers(
+    const nsPIDOMWindowInner& aWindow, WorkerStorageAccessState aState) {
   AssertIsOnMainThread();
   MOZ_ASSERT_IF(aWindow.GetExtantDoc(), aWindow.GetExtantDoc()
                                             ->CookieJarSettings()
@@ -2609,7 +2622,7 @@ void PropagateStorageAccessPermissionGrantedToWorkers(
 
   RuntimeService* runtime = RuntimeService::GetService();
   if (runtime) {
-    runtime->PropagateStorageAccessPermissionGranted(aWindow);
+    runtime->PropagateStorageAccessPermissionChanged(aWindow, aState);
   }
 }
 

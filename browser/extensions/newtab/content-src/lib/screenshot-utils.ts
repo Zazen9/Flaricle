@@ -3,8 +3,8 @@
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 type RemoteBlob = { path: string; data: Blob };
-type RemoteImage = string | RemoteBlob | null | undefined;
-type LocalImage = { url: string; path?: string };
+export type RemoteImage = string | RemoteBlob | null | undefined;
+export type LocalImage = { url: string; path?: string };
 type Screenshot = RemoteImage | LocalImage;
 
 function isBlob(

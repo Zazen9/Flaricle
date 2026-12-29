@@ -12,11 +12,10 @@
 #include "mozilla/BounceTrackingRecord.h"
 #include "mozilla/BounceTrackingState.h"
 #include "mozilla/Components.h"
-#include "mozilla/glean/AntitrackingMetrics.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "nsIChannel.h"
 #include "nsNetUtil.h"
 #include "nsISHistory.h"
-#include "nsIURIClassifier.h"
 
 namespace mozilla {
 
@@ -147,21 +146,6 @@ void DynamicFpiNavigationHeuristic::MaybeGrantStorageAccess(
           resultPrincipal, embedeePrincipal,
           StorageAccessAPIHelper::StorageAccessPromptChoices::eAllow, false,
           StaticPrefs::privacy_restrict3rdpartystorage_expiration_visited());
-
-      glean::contentblocking::storage_access_granted_count
-          .EnumGet(glean::contentblocking::StorageAccessGrantedCountLabel::
-                       eStoragegranted)
-          .Add();
-      glean::contentblocking::storage_access_granted_count
-          .EnumGet(glean::contentblocking::StorageAccessGrantedCountLabel::
-                       eNavigation)
-          .Add();
-
-      StorageAccessGrantTelemetryClassification::MaybeReportTracker(
-          static_cast<uint16_t>(
-              glean::contentblocking::StorageAccessGrantedCountLabel::
-                  eNavigationCt),
-          uri);
     }
   }
 }

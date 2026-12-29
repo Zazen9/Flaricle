@@ -1950,6 +1950,9 @@ void DocumentLoadListener::SerializeRedirectData(
     redirectLoadInfo->AppendRedirectHistoryEntry(mChannel, true);
   }
 
+  aArgs.timedGrantHandle() = AntiTrackingUtils::RevalidateTimedDocumentGrant(
+      mChannel, redirectLoadInfo);
+
   const Maybe<ClientInfo>& reservedClientInfo =
       channelLoadInfo->GetReservedClientInfo();
   if (reservedClientInfo) {
@@ -2669,7 +2672,7 @@ DocumentLoadListener::RedirectToRealChannel(
       }
     }
 
-    return cp->SendCrossProcessRedirect(args,
+    return cp->SendCrossProcessRedirect(std::move(args),
                                         std::move(aStreamFilterEndpoints));
   }
 

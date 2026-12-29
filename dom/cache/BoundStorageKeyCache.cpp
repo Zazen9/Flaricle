@@ -228,7 +228,7 @@ auto BoundStorageKeyCache::Put(JSContext* aCx,
     return nullptr;
   }
 
-  AutoChildOpArgs args(this, CachePutAllArgs(), 1);
+  AutoChildOpArgs args(this, CachePutAllArgs({}, 0), 1);
 
   args.Add(aCx, *ir, ReadBody, TypeErrorOnInvalidScheme, aResponse, aRv);
   if (NS_WARN_IF(aRv.Failed())) {
@@ -262,7 +262,7 @@ auto BoundStorageKeyCache::Delete(JSContext* aCx,
   CacheQueryParams params;
   ToCacheQueryParams(params, aOptions);
 
-  AutoChildOpArgs args(this, CacheDeleteArgs(CacheRequest(), params), 1);
+  AutoChildOpArgs args(this, CacheDeleteArgs(CacheRequest(), params, 0), 1);
 
   args.Add(*ir, IgnoreBody, IgnoreInvalidScheme, aRv);
   if (NS_WARN_IF(aRv.Failed())) {
@@ -372,7 +372,7 @@ auto BoundStorageKeyCache::PutAll(
 
   CacheChild::AutoLock actorLock(*mActor);
 
-  AutoChildOpArgs args(this, CachePutAllArgs(), aRequestList.Length());
+  AutoChildOpArgs args(this, CachePutAllArgs({}, 0), aRequestList.Length());
 
   for (uint32_t i = 0; i < aRequestList.Length(); ++i) {
     SafeRefPtr<InternalRequest> ir = aRequestList[i]->GetInternalRequest();

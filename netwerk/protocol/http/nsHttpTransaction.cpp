@@ -2622,10 +2622,7 @@ nsresult nsHttpTransaction::HandleContentStart() {
             mConnInfo->UsingHttpProxy() && !mConnInfo->UsingConnect();
         bool requireCRLF =
             StaticPrefs::network_http_chunked_require_crlf() && proxied;
-        mChunkedDecoder = new nsHttpChunkedDecoder(
-            proxied ? nsHttpChunkedDecoder::Connection::Proxied
-                    : nsHttpChunkedDecoder::Connection::Direct,
-            requireCRLF);
+        mChunkedDecoder = new nsHttpChunkedDecoder(requireCRLF);
         LOG(("nsHttpTransaction %p chunked decoder created\n", this));
         // If chunked isn't the final coding the response is delimited by the
         // connection close (RFC 9112 section 6.3), not by the last chunk.

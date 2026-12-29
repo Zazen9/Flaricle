@@ -86,6 +86,7 @@
 #include "mozilla/SpinEventLoopUntil.h"
 #include "mozilla/StaticPtr.h"
 #include "mozilla/TimeStamp.h"
+#include "mozilla/TimedStoragePermission.h"
 #include "mozilla/UniquePtr.h"
 #include "mozilla/Variant.h"
 #include "mozilla/dom/BlobImpl.h"
@@ -2239,6 +2240,7 @@ class Database final : public PBackgroundIDBDatabaseParent,
   const nsCString mId;
   const nsString mFilePath;
   const Maybe<const CipherKey> mKey;
+  const uint64_t mStorageGrantGeneration;
   int64_t mDirectoryLockId;
   const uint32_t mTelemetryId;
   const PersistenceType mPersistenceType;
@@ -2260,7 +2262,12 @@ class Database final : public PBackgroundIDBDatabaseParent,
            SafeRefPtr<FullDatabaseMetadata> aMetadata,
            SafeRefPtr<DatabaseFileManager> aFileManager,
            ClientDirectoryLockHandle aDirectoryLockHandle,
-           bool aInPrivateBrowsing, const Maybe<const CipherKey>& aMaybeKey);
+           bool aInPrivateBrowsing, const Maybe<const CipherKey>& aMaybeKey,
+           uint64_t aStorageGrantGeneration);
+
+  bool HasRevokedGrant() const {
+    return TimedStoragePermissionWriter::IsRevoked(mStorageGrantGeneration);
+  }
 
   void AssertIsOnConnectionThread() const {
 #ifdef DEBUG
@@ -9633,16 +9640,14 @@ WaitForTransactionsHelper::Run() {
  * Database
  ******************************************************************************/
 
-Database::Database(SafeRefPtr<Factory> aFactory,
-                   const PrincipalInfo& aPrincipalInfo,
-                   const Maybe<ContentParentId>& aOptionalContentParentId,
-                   const quota::OriginMetadata& aOriginMetadata,
-                   uint32_t aTelemetryId,
-                   SafeRefPtr<FullDatabaseMetadata> aMetadata,
-                   SafeRefPtr<DatabaseFileManager> aFileManager,
-                   ClientDirectoryLockHandle aDirectoryLockHandle,
-                   bool aInPrivateBrowsing,
-                   const Maybe<const CipherKey>& aMaybeKey)
+Database::Database(
+    SafeRefPtr<Factory> aFactory, const PrincipalInfo& aPrincipalInfo,
+    const Maybe<ContentParentId>& aOptionalContentParentId,
+    const quota::OriginMetadata& aOriginMetadata, uint32_t aTelemetryId,
+    SafeRefPtr<FullDatabaseMetadata> aMetadata,
+    SafeRefPtr<DatabaseFileManager> aFileManager,
+    ClientDirectoryLockHandle aDirectoryLockHandle, bool aInPrivateBrowsing,
+    const Maybe<const CipherKey>& aMaybeKey, uint64_t aStorageGrantGeneration)
     : mFactory(std::move(aFactory)),
       mMetadata(std::move(aMetadata)),
       mFileManager(std::move(aFileManager)),
@@ -9653,6 +9658,7 @@ Database::Database(SafeRefPtr<Factory> aFactory,
       mId(mMetadata->mDatabaseId),
       mFilePath(mMetadata->mFilePath),
       mKey(aMaybeKey),
+      mStorageGrantGeneration(aStorageGrantGeneration),
       mTelemetryId(aTelemetryId),
       mPersistenceType(mMetadata->mCommonMetadata.persistenceType()),
       mInPrivateBrowsing(aInPrivateBrowsing),
@@ -15992,6 +15998,11 @@ nsresult OpenDatabaseOp::DoDatabaseWork() {
 
   AUTO_PROFILER_LABEL("OpenDatabaseOp::DoDatabaseWork", DOM);
 
+  if (TimedStoragePermissionWriter::IsRevoked(
+          mCommonParams.storageGrantGeneration())) {
+    return NS_ERROR_DOM_INDEXEDDB_ABORT_ERR;
+  }
+
   QM_TRY(OkIf(!QuotaClient::IsShuttingDownOnNonBackgroundThread()),
          NS_ERROR_DOM_INDEXEDDB_UNKNOWN_ERR, IDB_REPORT_INTERNAL_ERR_LAMBDA);
 
@@ -16863,7 +16874,8 @@ void OpenDatabaseOp::EnsureDatabaseActor() {
                  AcquireStrongRefFromRawPtr{}},
       mCommonParams.principalInfo(), mContentParentId, mOriginMetadata,
       mTelemetryId, mMetadata.clonePtr(), mFileManager.clonePtr(),
-      std::move(mDirectoryLockHandle), mInPrivateBrowsing, maybeKey);
+      std::move(mDirectoryLockHandle), mInPrivateBrowsing, maybeKey,
+      mCommonParams.storageGrantGeneration());
 
   if (info) {
     info->mLiveDatabases.insertBack(mDatabase.unsafeGetRawPtr());
@@ -17255,6 +17267,11 @@ nsresult DeleteDatabaseOp::DoDatabaseWork() {
 
   AUTO_PROFILER_LABEL("DeleteDatabaseOp::DoDatabaseWork", DOM);
 
+  if (TimedStoragePermissionWriter::IsRevoked(
+          mCommonParams.storageGrantGeneration())) {
+    return NS_ERROR_DOM_INDEXEDDB_ABORT_ERR;
+  }
+
   if (NS_WARN_IF(QuotaClient::IsShuttingDownOnNonBackgroundThread()) ||
       !OperationMayProceed()) {
     IDB_REPORT_INTERNAL_ERR();
@@ -17454,6 +17471,11 @@ nsresult DeleteDatabaseOp::VersionChangeOp::RunOnIOThread() {
   if (quotaManager) {
     QM_TRY_UNWRAP(writeLease, quotaManager->AcquireWriteLeaseOnIOThread(
                                   mDeleteDatabaseOp->mOriginMetadata));
+  }
+
+  if (TimedStoragePermissionWriter::IsRevoked(
+          mDeleteDatabaseOp->mCommonParams.storageGrantGeneration())) {
+    return NS_ERROR_DOM_INDEXEDDB_ABORT_ERR;
   }
 
   nsresult rv = RemoveDatabaseFilesAndDirectory(
@@ -18280,8 +18302,12 @@ TransactionBase::CommitOp::Run() {
           if (NS_SUCCEEDED(mResultCode)) {
             AssertForeignKeyConsistency(connection);
 
-            mResultCode = connection->CommitWriteTransaction();
-            NS_WARNING_ASSERTION(NS_SUCCEEDED(mResultCode), "Commit failed!");
+            if (mTransaction->GetDatabase().HasRevokedGrant()) {
+              mResultCode = NS_ERROR_DOM_INDEXEDDB_ABORT_ERR;
+            } else {
+              mResultCode = connection->CommitWriteTransaction();
+              NS_WARNING_ASSERTION(NS_SUCCEEDED(mResultCode), "Commit failed!");
+            }
 
             if (NS_SUCCEEDED(mResultCode) &&
                 mTransaction->GetMode() ==

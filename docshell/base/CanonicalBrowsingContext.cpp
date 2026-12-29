@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#include "mozilla/StorageAccessAPIHelper.h"
+#include "mozilla/IdentityCredentialRequestManager.h"
 #include "mozilla/dom/CanonicalBrowsingContext.h"
 
 #include <algorithm>
@@ -2081,6 +2083,13 @@ void CanonicalBrowsingContext::DispatchWheelZoomChange(bool aIncrease) {
 }
 
 void CanonicalBrowsingContext::CanonicalDiscard() {
+  if (IsTopContent()) {
+    if (!IsReplaced() && !IsInBFCache()) {
+      IdentityCredentialRequestManager::PopupDiscarded(BrowserId());
+    }
+    StorageAccessAPIHelper::OnTopLevelDiscard(this);
+  }
+
   // Top (tab) BC case: mTabMediaController is only ever created on the
   // top-level BC, so this tears down the tab's own controller.
   if (mTabMediaController) {

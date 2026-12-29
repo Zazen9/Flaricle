@@ -495,6 +495,8 @@ identity-permissions-storage-access-hint = These parties can use cross-site cook
 identity-permissions-storage-access-learn-more = Learn more
 
 identity-permissions-reload-hint = You may need to reload the page for changes to apply.
+identity-remember-login =
+    .label = Remember this login in this container for up to 7 days
 identity-clear-site-data =
     .label = Clear cookies and site data…
 identity-connection-not-secure-security-view = You are not securely connected to this site.

@@ -46,6 +46,14 @@ import {
 } from "resource://newtab/common/PageLayoutVariants.mjs";
 
 import { isPlausibleSurfaceId } from "resource://newtab/common/SurfaceId.mjs";
+import {
+  appendFlightImpression,
+  belowFrequencyCap,
+  firstStoryImpression,
+  isExpiredStoryImpression,
+  removeExpiredImpressions,
+  rotateRecommendations,
+} from "resource://newtab/lib/DiscoveryStreamImpressions.sys.mjs";
 import { scoreItemInferred } from "resource://newtab/lib/InferredModel/GreedyContentRanker.mjs";
 
 const LOCAL_POPULAR_RERANK = false; // default behavior for local re-ranking
@@ -55,9 +63,6 @@ const CACHE_KEY = "discovery_stream";
 const STARTUP_CACHE_EXPIRE_TIME = 7 * 24 * 60 * 60 * 1000; // 1 week
 const COMPONENT_FEEDS_UPDATE_TIME = 30 * 60 * 1000; // 30 minutes
 const SPOCS_FEEDS_UPDATE_TIME = 30 * 60 * 1000; // 30 minutes
-const DEFAULT_RECS_ROTATION_TIME = 60 * 60 * 1000; // 1 hour
-const DEFAULT_RECS_IMPRESSION_EXPIRE_TIME = 7 * 24 * 60 * 60 * 1000; // 7 days
-const MAX_LIFETIME_CAP = 500; // Guard against misconfiguration on the server
 const SPOCS_CAP_DURATION = 24 * 60 * 60; // 1 day in seconds.
 const FETCH_TIMEOUT = 45 * 1000;
 const FETCH_ERROR = Object.freeze({
@@ -1893,30 +1898,7 @@ export class DiscoveryStreamFeed {
   //  }
   // }
   isBelowFrequencyCap(impressions, spoc) {
-    const flightImpressions = impressions[spoc.flight_id];
-    if (!flightImpressions) {
-      return true;
-    }
-
-    const lifetime = spoc.caps && spoc.caps.lifetime;
-
-    const lifeTimeCap = Math.min(
-      lifetime || MAX_LIFETIME_CAP,
-      MAX_LIFETIME_CAP
-    );
-    const lifeTimeCapExceeded = flightImpressions.length >= lifeTimeCap;
-    if (lifeTimeCapExceeded) {
-      return false;
-    }
-
-    const flightCap = spoc.caps && spoc.caps.flight;
-    if (flightCap) {
-      const flightCapExceeded =
-        flightImpressions.filter(i => Date.now() - i < flightCap.period * 1000)
-          .length >= flightCap.count;
-      return !flightCapExceeded;
-    }
-    return true;
+    return belowFrequencyCap(impressions, spoc);
   }
 
   async retryFeed(feed) {
@@ -2465,24 +2447,7 @@ export class DiscoveryStreamFeed {
     const cachedData = (await this.cache.get()) || {};
     const impressions = cachedData.recsImpressions;
 
-    // If we have no impressions, don't bother checking.
-    if (!impressions) {
-      return recommendations;
-    }
-
-    const expired = [];
-    const active = [];
-    for (const item of recommendations) {
-      if (
-        impressions[item.id] &&
-        Date.now() - impressions[item.id] >= DEFAULT_RECS_ROTATION_TIME
-      ) {
-        expired.push(item);
-      } else {
-        active.push(item);
-      }
-    }
-    return active.concat(expired);
+    return rotateRecommendations(recommendations, impressions);
   }
 
   enableStories() {
@@ -2581,21 +2546,20 @@ export class DiscoveryStreamFeed {
   }
 
   recordFlightImpression(flightId) {
-    let impressions = this.readDataPref(PREF_SPOC_IMPRESSIONS);
-
-    const timeStamps = impressions[flightId] || [];
-    timeStamps.push(Date.now());
-    impressions = { ...impressions, [flightId]: timeStamps };
-
+    const impressions = appendFlightImpression(
+      this.readDataPref(PREF_SPOC_IMPRESSIONS),
+      flightId
+    );
     this.writeDataPref(PREF_SPOC_IMPRESSIONS, impressions);
   }
 
   async recordTopRecImpression(recId) {
     const cachedData = (await this.cache.get()) || {};
-    let impressions = cachedData.recsImpressions || {};
-
-    if (!impressions[recId]) {
-      impressions = { ...impressions, [recId]: Date.now() };
+    const impressions = firstStoryImpression(
+      cachedData.recsImpressions || {},
+      recId
+    );
+    if (impressions) {
       await this.cache.set("recsImpressions", impressions);
 
       this.store.dispatch({
@@ -2674,8 +2638,7 @@ export class DiscoveryStreamFeed {
   // Clean up rec impressions that are old.
   async cleanUpTopRecImpressions() {
     await this.cleanUpImpressionCache(
-      impression =>
-        Date.now() - impression >= DEFAULT_RECS_IMPRESSION_EXPIRE_TIME,
+      isExpiredStoryImpression,
       "recsImpressions"
     );
   }
@@ -2691,25 +2654,14 @@ export class DiscoveryStreamFeed {
 
   async cleanUpImpressionCache(isExpired, cacheKey) {
     const cachedData = (await this.cache.get()) || {};
-    let impressions = cachedData[cacheKey];
-    let changed = false;
+    const impressions = cachedData[cacheKey];
+    if (impressions && removeExpiredImpressions(impressions, isExpired)) {
+      await this.cache.set(cacheKey, impressions);
 
-    if (impressions) {
-      Object.keys(impressions).forEach(id => {
-        if (isExpired(impressions[id])) {
-          changed = true;
-          delete impressions[id];
-        }
+      this.store.dispatch({
+        type: at.DISCOVERY_STREAM_DEV_IMPRESSIONS,
+        data: impressions,
       });
-
-      if (changed) {
-        await this.cache.set(cacheKey, impressions);
-
-        this.store.dispatch({
-          type: at.DISCOVERY_STREAM_DEV_IMPRESSIONS,
-          data: impressions,
-        });
-      }
     }
   }
 

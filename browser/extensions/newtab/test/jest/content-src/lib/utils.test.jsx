@@ -15,7 +15,7 @@ import {
   getCardColumn,
   getNovaColumnLayout,
   useConfetti,
-} from "content-src/lib/utils.jsx";
+} from "content-src/lib/utils";
 
 // Test component to use the useIntersectionObserver
 function TestComponent({ callback, threshold }) {

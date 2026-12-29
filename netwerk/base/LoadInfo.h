@@ -7,6 +7,7 @@
 
 #include "mozilla/BasePrincipal.h"
 #include "mozilla/Result.h"
+#include "mozilla/TimedStoragePermission.h"
 #include "mozilla/dom/ClientInfo.h"
 #include "mozilla/dom/PermissionsPolicy.h"
 #include "mozilla/dom/ReferrerPolicyBinding.h"
@@ -173,6 +174,8 @@ nsresult LoadInfoArgsToLoadInfo(const mozilla::net::LoadInfoArgs& aLoadInfoArgs,
   GETTER(nsILoadInfo::StoragePermissionState, StoragePermission,               \
          storagePermission, nsILoadInfo::NoStoragePermission)                  \
   SETTER(nsILoadInfo::StoragePermissionState, StoragePermission)               \
+  GETTER(int64_t, StoragePermissionDeadline, storagePermissionDeadline, 0)     \
+  SETTER(int64_t, StoragePermissionDeadline)                                   \
                                                                                \
   GETTER(nsILoadInfo::IPAddressSpace, ParentIpAddressSpace,                    \
          parentIPAddressSpace, nsILoadInfo::Unknown)                           \
@@ -339,6 +342,20 @@ class LoadInfo final : public nsILoadInfo {
   // LoadInfo.cpp. Explicit mark it visible.
   using nsILoadInfo::GetExternalContentPolicyType;
 
+  void MapTimedDocumentGrant(
+      const mozilla::ipc::ReadOnlySharedMemoryHandle& aHandle) {
+    mTimedDocumentGrant = TimedStoragePermissionReader::Map(aHandle);
+  }
+  TimedStoragePermissionReader* TimedDocumentGrant() const {
+    return mTimedDocumentGrant;
+  }
+  uint64_t TimedDocumentGrantGeneration() const {
+    return mTimedDocumentGrantGeneration;
+  }
+  void SetTimedDocumentGrantGeneration(uint64_t aGeneration) {
+    mTimedDocumentGrantGeneration = aGeneration;
+  }
+
   void SetIsPreflight();
   void SetUpgradeInsecureRequests(bool aValue);
   void SetBrowserUpgradeInsecureRequests();
@@ -367,6 +384,9 @@ class LoadInfo final : public nsILoadInfo {
 #endif
 
  private:
+  RefPtr<TimedStoragePermissionReader> mTimedDocumentGrant;
+  uint64_t mTimedDocumentGrantGeneration = 0;
+
   // Private constructor that is only allowed to be called from within
   // mozilla::ipc::LoadInfoArgsToLoadInfo declared as friends undeneath.
   // In e10s we can not serialize nsINode, hence we store the innerWindowID.

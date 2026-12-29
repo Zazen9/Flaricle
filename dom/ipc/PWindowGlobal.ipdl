@@ -39,6 +39,7 @@ using mozilla::CSSSize from "Units.h";
 using mozilla::CSSPoint from "Units.h";
 using mozilla::gfx::CrossProcessPaintFlags from "mozilla/gfx/CrossProcessPaint.h";
 [MoveOnly] using mozilla::gfx::PaintFragment from "mozilla/gfx/CrossProcessPaint.h";
+[MoveOnly] using mozilla::ipc::ReadOnlySharedMemoryHandle from "mozilla/ipc/SharedMemoryHandle.h";
 using nscolor from "nsColor.h";
 using mozilla::dom::XPCOMPermitUnloadAction from "nsIDocumentViewer.h";
 using mozilla::dom::TabId from "mozilla/dom/ipc/IdType.h";
@@ -58,6 +59,11 @@ using mozilla::CopyableErrorResult from "mozilla/ErrorResult.h";
 
 namespace mozilla {
 namespace dom {
+
+struct StorageAccessPermissionDecision {
+  uint32_t action;
+  uint64_t identityRequestId;
+};
 
 struct JSActorMessageMeta {
   nsCString actorName;
@@ -248,7 +254,7 @@ parent:
 
   async ReloadWithHttpsOnlyException();
 
-  async GetStorageAccessPermission(bool aIncludeIdentityCredential) returns(uint32_t permission_action);
+  async GetStorageAccessPermission(bool aIncludeIdentityCredential) returns(StorageAccessPermissionDecision decision);
 
 
   async SetCookies(OriginAttributes attrs,
@@ -287,7 +293,8 @@ parent:
 child:
   async NotifyAudioSessionStateChanged(AudioSessionState aState);
 
-  async NotifyPermissionChange(nsCString type, uint32_t permission);
+  async NotifyPermissionChange(nsCString type, uint32_t permission, int64_t deadline,
+                               ReadOnlySharedMemoryHandle grant);
 
   async ProcessCloseRequest(MaybeDiscardedBrowsingContext aFocused);
 

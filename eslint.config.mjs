@@ -555,6 +555,7 @@ let config = [
     files: ["**/*.mjs", "**/*.js", "**/*.sys.mjs"],
     ignores: [
       "tools/@types/generated/**",
+      "tools/ts/config/fixed_paths.js",
       "browser/base/content/test/browser-static/browser_all_files_referenced.js",
       "tools/lint/eslint/eslint-plugin-mozilla/lib/rules/no-newtab-refs-outside-newtab.mjs",
       "tools/lint/eslint/eslint-plugin-mozilla/tests/no-newtab-refs-outside-newtab.mjs",

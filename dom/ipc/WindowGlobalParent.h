@@ -67,9 +67,12 @@ enum class NoCorsMediaRequestState : uint8_t {
   Subsequent,
 };
 
+class WebIdentityParent;
+
 /**
  * A handle in the parent process to a specific nsGlobalWindowInner object.
  */
+
 class WindowGlobalParent final : public WindowContext,
                                  public WindowGlobalActor,
                                  public PWindowGlobalParent {
@@ -422,6 +425,7 @@ class WindowGlobalParent final : public WindowContext,
   MOZ_CAN_RUN_SCRIPT_BOUNDARY
   mozilla::ipc::IPCResult RecvReloadWithHttpsOnlyException();
 
+  WebIdentityParent* StorageAccessIdentityRequest(nsIPrincipal* aProvider);
   mozilla::ipc::IPCResult RecvGetStorageAccessPermission(
       bool aIncludeIdentityCredential,
       GetStorageAccessPermissionResolver&& aResolve);

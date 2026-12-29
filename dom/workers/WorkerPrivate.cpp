@@ -120,6 +120,7 @@
 #include "nsSandboxFlags.h"
 #include "nsThreadManager.h"
 #include "nsThreadUtils.h"
+#include "prtime.h"
 #include "nsUTF8Utils.h"
 
 #ifdef XP_WIN
@@ -569,19 +570,22 @@ class ChangeActivePeerConnectionsRunnable final : public WorkerControlRunnable {
   bool mConnections = false;
 };
 
-class PropagateStorageAccessPermissionGrantedRunnable final
+class PropagateStorageAccessPermissionChangedRunnable final
     : public WorkerControlRunnable {
  public:
-  explicit PropagateStorageAccessPermissionGrantedRunnable(
-      WorkerPrivate* aWorkerPrivate)
+  explicit PropagateStorageAccessPermissionChangedRunnable(
+      WorkerStorageAccessState aState)
       : WorkerControlRunnable(
-            "PropagateStorageAccessPermissionGrantedRunnable") {}
+            "PropagateStorageAccessPermissionChangedRunnable"),
+        mState(aState) {}
 
  private:
   bool WorkerRun(JSContext* aCx, WorkerPrivate* aWorkerPrivate) override {
-    aWorkerPrivate->PropagateStorageAccessPermissionGrantedInternal();
+    aWorkerPrivate->PropagateStorageAccessPermissionChangedInternal(mState);
     return true;
   }
+
+  const WorkerStorageAccessState mState;
 };
 
 class ReportErrorToConsoleRunnable final : public WorkerParentThreadRunnable {
@@ -2355,7 +2359,8 @@ void WorkerPrivate::ParentWindowResumed() {
   (void)mMainThreadDebuggeeEventTarget->SetIsPaused(IsFrozen() && !isCanceling);
 }
 
-void WorkerPrivate::PropagateStorageAccessPermissionGranted() {
+void WorkerPrivate::PropagateStorageAccessPermissionChanged(
+    WorkerStorageAccessState aState) {
   AssertIsOnParentThread();
 
   {
@@ -2366,8 +2371,8 @@ void WorkerPrivate::PropagateStorageAccessPermissionGranted() {
     }
   }
 
-  RefPtr<PropagateStorageAccessPermissionGrantedRunnable> runnable =
-      new PropagateStorageAccessPermissionGrantedRunnable(this);
+  RefPtr<PropagateStorageAccessPermissionChangedRunnable> runnable =
+      new PropagateStorageAccessPermissionChangedRunnable(aState);
   (void)NS_WARN_IF(!runnable->Dispatch(this));
 }
 
@@ -3446,6 +3451,8 @@ nsresult WorkerPrivate::GetLoadInfo(
     loadInfo.mStorageAccess = aParent->StorageAccess();
     loadInfo.mUseRegularPrincipal = aParent->UseRegularPrincipal();
     loadInfo.mUsingStorageAccess = aParent->UsingStorageAccess();
+    loadInfo.mStoragePermissionDeadline = aParent->StoragePermissionDeadline();
+    loadInfo.mTimedDocumentGrant = aParent->TimedDocumentGrant();
     loadInfo.mSerialAllowed = aParent->SerialAllowed();
     loadInfo.mCookieJarSettings = aParent->CookieJarSettings();
     if (loadInfo.mCookieJarSettings) {
@@ -3618,9 +3625,13 @@ nsresult WorkerPrivate::GetLoadInfo(
             PolicyContainer::Cast(document->GetPolicyContainer())
                 ->GetIPAddressSpace());
       }
-      loadInfo.mStorageAccess = StorageAllowedForWindow(globalWindow);
-      loadInfo.mUseRegularPrincipal = document->UseRegularPrincipal();
-      loadInfo.mUsingStorageAccess = document->UsingStorageAccess();
+      auto state = WorkerStorageAccessState::FromDocument(
+          document, StorageAllowedForWindow(globalWindow));
+      loadInfo.mStorageAccess = state.mAccess;
+      loadInfo.mUseRegularPrincipal = state.mUseRegularPrincipal;
+      loadInfo.mUsingStorageAccess = state.mGranted;
+      loadInfo.mStoragePermissionDeadline = state.mDeadline;
+      loadInfo.mTimedDocumentGrant = std::move(state.mTimedDocumentGrant);
       loadInfo.mSerialAllowed =
           PermissionsPolicyUtils::IsFeatureAllowed(document, u"serial"_ns);
       loadInfo.mShouldResistFingerprinting =
@@ -3632,12 +3643,6 @@ nsresult WorkerPrivate::GetLoadInfo(
       loadInfo.mTimezoneOverride =
           browsingContext->Top()->GetTimezoneOverride();
 
-      // This is an hack to deny the storage-access-permission for workers of
-      // sub-iframes.
-      if (loadInfo.mUsingStorageAccess &&
-          StorageAllowedForDocument(document) != StorageAccess::eAllow) {
-        loadInfo.mUsingStorageAccess = false;
-      }
       loadInfo.mIsThirdPartyContext =
           AntiTrackingUtils::IsThirdPartyWindow(globalWindow, nullptr);
       loadInfo.mCookieJarSettings = document->CookieJarSettings();
@@ -3742,6 +3747,9 @@ nsresult WorkerPrivate::GetLoadInfo(
     // worker is supposed to have the same storage permission as the window as
     // well as the hasStoragePermission flag.
     nsCOMPtr<nsILoadInfo> channelLoadInfo = loadInfo.mChannel->LoadInfo();
+    rv = channelLoadInfo->SetStoragePermissionDeadline(
+        loadInfo.mStoragePermissionDeadline);
+    NS_ENSURE_SUCCESS(rv, rv);
     rv = channelLoadInfo->SetStoragePermission(
         loadInfo.mUsingStorageAccess ? nsILoadInfo::HasStoragePermission
                                      : nsILoadInfo::NoStoragePermission);
@@ -5091,18 +5099,26 @@ bool WorkerPrivate::ChangePeerConnectionsInternal(bool aHasPeerConnections) {
   return true;
 }
 
-void WorkerPrivate::PropagateStorageAccessPermissionGrantedInternal() {
+void WorkerPrivate::PropagateStorageAccessPermissionChangedInternal(
+    WorkerStorageAccessState aState) {
   auto data = mWorkerThreadAccessible.Access();
 
-  mLoadInfo.mUsingStorageAccess = true;
+  {
+    MutexAutoLock lock(mMutex);
+    mLoadInfo.mStorageAccess = aState.mAccess;
+    mLoadInfo.mUseRegularPrincipal = aState.mUseRegularPrincipal;
+    mLoadInfo.mUsingStorageAccess = aState.mGranted;
+    mLoadInfo.mStoragePermissionDeadline = aState.mDeadline;
+    mLoadInfo.mTimedDocumentGrant = aState.mTimedDocumentGrant;
+  }
 
   WorkerGlobalScope* globalScope = GlobalScope();
   if (globalScope) {
-    globalScope->StorageAccessPermissionGranted();
+    globalScope->StorageAccessPermissionChanged(aState.mGranted);
   }
 
   for (uint32_t index = 0; index < data->mChildWorkers.Length(); index++) {
-    data->mChildWorkers[index]->PropagateStorageAccessPermissionGranted();
+    data->mChildWorkers[index]->PropagateStorageAccessPermissionChanged(aState);
   }
 }
 
@@ -6981,8 +6997,14 @@ void WorkerPrivate::EnsureOwnerEmbedderPolicy() {
   }
 }
 
-nsIPrincipal* WorkerPrivate::GetEffectiveStoragePrincipal() const {
-  if (mLoadInfo.mUseRegularPrincipal) {
+bool WorkerPrivate::StoragePermissionExpired() const {
+  AssertIsOnWorkerThread();
+  return mLoadInfo.StoragePermissionExpired();
+}
+
+nsIPrincipal* WorkerPrivate::GetEffectiveStoragePrincipal() {
+  MutexAutoLock lock(mMutex);
+  if (mLoadInfo.mUseRegularPrincipal && !mLoadInfo.StoragePermissionExpired()) {
     return mLoadInfo.mPrincipal;
   }
 
@@ -6993,7 +7015,7 @@ const mozilla::ipc::PrincipalInfo&
 WorkerPrivate::GetEffectiveStoragePrincipalInfo() const {
   AssertIsOnWorkerThread();
 
-  if (mLoadInfo.mUseRegularPrincipal) {
+  if (UseRegularPrincipal()) {
     return *mLoadInfo.mPrincipalInfo;
   }
 

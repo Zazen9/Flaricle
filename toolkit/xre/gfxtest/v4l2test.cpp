@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 #if defined(__NetBSD__) || defined(__OpenBSD__)
 #  include <sys/videoio.h>
 #elif defined(__sun)
@@ -123,13 +124,18 @@ static void v4l2_check_device(const char* aVideoDevice) {
   record_value("V4L2_SUPPORTED\nTRUE\n");
 }
 
-int v4l2test(const char* aDevice) {
+int v4l2test(const std::vector<const char*>& aDevices) {
   const char* env = getenv("MOZ_GFX_DEBUG");
   enable_logging = env && *env == '1';
   if (!enable_logging) {
     close_logging();
   }
-  v4l2_check_device(aDevice);
+  for (const char* device : aDevices) {
+    v4l2_check_device(device);
+    if (aDevices.size() > 1) {
+      record_value("V4L2_END_DEVICE\n");
+    }
+  }
   record_flush();
   return EXIT_SUCCESS;
 }

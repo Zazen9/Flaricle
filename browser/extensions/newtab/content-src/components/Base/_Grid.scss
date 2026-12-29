@@ -91,7 +91,7 @@
   grid-row: 2 / span 2;
 }
 
-// Search hoisted out of .content (see Base.jsx) so position: sticky is bounded
+// Search hoisted out of .content (see Base.tsx) so position: sticky is bounded
 // by .container rather than .content. It spans rows 2-3 because row 2 is a
 // fixed --row-height track and the search is taller than that; row 3 is auto
 // and absorbs the rest.
@@ -109,7 +109,7 @@
   grid-row: 4;
 }
 
-// Where a centered logo would push .content down a row (see Base.jsx) but the
+// Where a centered logo would push .content down a row (see Base.tsx) but the
 // search bar's variant B keeps the logo in the sidebar, the search starts on
 // that row instead, with the card behind it starting where the logo would.
 .nova-enabled.container.search-lowered {
@@ -160,7 +160,7 @@
 
 // Side-by-side layouts (Bug 2061741). The lead class means the experiment is
 // assigned, which is enough to frame a lone section; .side-by-side-active means the
-// page has both a feed and a content-area widget to place. Base.jsx decides both. A
+// page has both a feed and a content-area widget to place. Base.tsx decides both. A
 // variant and its -five counterpart share a lead class and differ only in card
 // count; see .side-by-side-five below.
 // .spaces-thematic is listed because a thematic space holds the same pair, so its

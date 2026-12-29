@@ -13,7 +13,7 @@ import { Widgets } from "content-src/components/Widgets/Widgets";
 // (lists) and one that renders normally (clocks). This lets us assert that a
 // crash in a single widget is contained by its own ErrorBoundary and doesn't
 // tear down its neighbor or the whole widgets section. Bug 2045049.
-jest.mock("content-src/components/Widgets/WidgetsComponentRegistry.jsx", () => {
+jest.mock("content-src/components/Widgets/WidgetsComponentRegistry", () => {
   const ReactLib = require("react");
   const ThrowingWidget = () => {
     throw new Error("widget boom");

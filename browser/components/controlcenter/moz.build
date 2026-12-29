@@ -4,6 +4,18 @@
 
 JAR_MANIFESTS += ["jar.mn"]
 
+GeneratedFile(
+    "FlaricleLogin.sys.mjs",
+    script="/browser/tools/emit-typescript.py",
+    inputs=["FlaricleLogin.sys.ts"],
+    extra_deps=[
+        "/browser/tools/emit-typescript.cjs",
+        "/third_party/node/vendor-inputs.hash",
+        "generated/FlaricleLogin.sys.mjs",
+    ],
+)
+FINAL_TARGET_FILES.modules += ["!FlaricleLogin.sys.mjs"]
+
 MOZ_SRC_FILES += [
     "TrustPanelTrackerLogs.sys.mjs",
 ]

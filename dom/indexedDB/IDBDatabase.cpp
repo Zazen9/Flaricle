@@ -166,6 +166,9 @@ IDBDatabase::IDBDatabase(IDBOpenDBRequest* aRequest,
 }
 
 IDBDatabase::~IDBDatabase() {
+  if (auto* grant = mFactory->GetStorageAccessGrant()) {
+    grant->Unregister(this);
+  }
   AssertIsOnOwningThread();
   MOZ_ASSERT(!mBackgroundActor);
   MOZ_ASSERT(!mIncreasedActiveDatabaseCount);
@@ -207,6 +210,9 @@ RefPtr<IDBDatabase> IDBDatabase::Create(IDBOpenDBRequest* aRequest,
     db->mObserver = std::move(observer);
   }
 
+  if (auto* grant = aFactory->GetStorageAccessGrant()) {
+    grant->Register(db);
+  }
   db->IncreaseActiveDatabaseCount();
 
   return db;
@@ -469,6 +475,11 @@ void IDBDatabase::DeleteObjectStore(const nsAString& aName, ErrorResult& aRv) {
       NS_ConvertUTF16toUTF8(aName).get());
 }
 
+bool IDBDatabase::HasRevokedGrant() const {
+  AssertIsOnOwningThread();
+  return mFactory->HasRevokedGrant();
+}
+
 RefPtr<IDBTransaction> IDBDatabase::Transaction(
     JSContext* aCx, const StringOrStringSequence& aStoreNames,
     IDBTransactionMode aMode, const IDBTransactionOptions& aOptions,
@@ -501,7 +512,7 @@ RefPtr<IDBTransaction> IDBDatabase::Transaction(
   }
 
   // Step 2.
-  if (mClosed) {
+  if (mClosed || HasRevokedGrant()) {
     aRv.ThrowInvalidStateError(
         "Can't start a transaction on a closed database");
     return nullptr;

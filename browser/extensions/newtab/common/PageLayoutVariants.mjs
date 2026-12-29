@@ -495,7 +495,7 @@ export function isSpaceOverridden(id, prefs) {
  */
 function hasStories(prefs) {
   return Boolean(
-    // The override, like Base.jsx does for V1: the experiment turns stories back
+    // The override, like Base.tsx does for V1: the experiment turns stories back
     // on for a profile that had them off, unless it has since opted out.
     // isSpaceOverridden is false outside a spaces variant, so the side-by-side
     // layouts read the plain pref. feeds.system.topstories stays raw -- region

@@ -3,8 +3,8 @@
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { renderHook, waitFor } from "@testing-library/react";
-import { CLOCK_CITIES } from "content-src/components/Widgets/Clocks/ClockCityRegistry.mjs";
-import { useCuratedCityNames } from "content-src/components/Widgets/Clocks/useCuratedCityNames.jsx";
+import { CLOCK_CITIES } from "content-src/components/Widgets/Clocks/ClockCityRegistry";
+import { useCuratedCityNames } from "content-src/components/Widgets/Clocks/useCuratedCityNames";
 
 // jsdom has no document.l10n; about:newtab always does. Only Munich resolves
 // so tests can cover both the resolved and the unresolved path.

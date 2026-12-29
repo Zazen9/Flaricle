@@ -3110,6 +3110,7 @@ dependencies = [
  "url",
  "urlpattern",
  "urlpattern_glue",
+ "v4l2_probe",
  "viaduct",
  "viaduct-necko",
  "webext-storage",
@@ -8980,6 +8981,13 @@ checksum = "1674845326ee10d37ca60470760d4288a6f80f304007d92e5c53bab78c9cfd79"
 dependencies = [
  "getrandom 0.2.999",
  "serde",
+]
+
+[[package]]
+name = "v4l2_probe"
+version = "0.1.0"
+dependencies = [
+ "nsstring",
 ]
 
 [[package]]

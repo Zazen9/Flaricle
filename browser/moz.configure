@@ -53,6 +53,15 @@ imply_option("MOZ_STUB_INSTALLER", True, when=requires_stub_installer)
 include("../toolkit/moz.configure")
 
 
+@depends(real_branding_directory)
+def flaricle_profile(branding):
+    if branding == "browser/branding/flaricle":
+        return ".flaricle"
+
+
+imply_option("MOZ_APP_PROFILE", flaricle_profile, reason="Flaricle branding")
+
+
 @depends("--enable-maintenance-service", when=target_is_windows)
 @imports(_from="mozbuild.nsis", _import="installer_files")
 def nsis_installer_files(maintenance_service):

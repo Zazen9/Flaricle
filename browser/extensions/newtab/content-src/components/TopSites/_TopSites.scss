@@ -227,7 +227,7 @@ $hover-transition-duration: 150ms;
 
   // The "..." menu trigger stays a plain button while Bug 2062844 is pending,
   // so it carries its own icon and hover/focus styling rather than inheriting
-  // moz-button's. See the comment on the button in TopSite.jsx.
+  // moz-button's. See the comment on the button in TopSite.tsx.
   .context-menu-button {
     background-image: url("chrome://global/skin/icons/more.svg");
     border: var(--border-width) solid var(--button-border-color-ghost);

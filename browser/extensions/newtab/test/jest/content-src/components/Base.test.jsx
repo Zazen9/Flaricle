@@ -1179,7 +1179,7 @@ describe("<BaseContent> Nova layout variant class", () => {
     removeEventListener: jest.fn(),
   };
 
-  // Base.jsx reads props.Prefs.values, not the store.
+  // Base.tsx reads props.Prefs.values, not the store.
   const propsWithPrefs = prefs => ({
     store: { getState: () => {} },
     App: { initialized: true },

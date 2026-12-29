@@ -277,39 +277,33 @@ describe("<DiscoveryStreamBase>", () => {
   });
 
   describe("#onStyleMount", () => {
-    let parseStub;
-
-    beforeEach(() => {
-      parseStub = jest.spyOn(JSON, "parse").mockImplementation(() => undefined);
-    });
-
-    afterEach(() => {
-      parseStub.mockRestore();
-    });
-
     it("should return if no style", () => {
-      expect(instanceRef.current.onStyleMount()).toBeUndefined();
-      expect(parseStub).not.toHaveBeenCalled();
+      const parseStub = jest.spyOn(JSON, "parse");
+      try {
+        expect(instanceRef.current.onStyleMount()).toBeUndefined();
+        expect(parseStub).not.toHaveBeenCalled();
+      } finally {
+        parseStub.mockRestore();
+      }
     });
 
-    it("should insert rules", () => {
-      const sheetStub = { insertRule: jest.fn(), cssRules: [{}] };
-      parseStub.mockReturnValue([
-        [
-          null,
-          {
-            ".ds-message": "margin-bottom: -20px",
-          },
-          null,
-          null,
-        ],
+    it("should insert rules scoped to the component", () => {
+      const style = document.createElement("style");
+      style.dataset.styles = JSON.stringify([
+        [null, { ".ds-message": "margin-bottom: -20px" }, null, null],
       ]);
-      instanceRef.current.onStyleMount({ sheet: sheetStub, dataset: {} });
-
-      expect(sheetStub.insertRule).toHaveBeenCalledTimes(1);
-      expect(sheetStub.insertRule).toHaveBeenCalledWith(
-        "DUMMY#CSS.SELECTOR {}"
-      );
+      document.head.appendChild(style);
+      try {
+        instanceRef.current.onStyleMount(style);
+        expect(style.sheet.cssRules).toHaveLength(1);
+        const [rule] = style.sheet.cssRules;
+        expect(rule.selectorText).toBe(
+          ".ds-layout > .ds-column:nth-child(1) .ds-column-grid > :nth-child(2) .ds-message"
+        );
+        expect(rule.style.getPropertyValue("margin-bottom")).toBe("-20px");
+      } finally {
+        style.remove();
+      }
     });
   });
 });
@@ -368,7 +362,7 @@ describe("<DiscoveryStreamBase> layout", () => {
       expect(container.querySelector(".ds-layout-widgets")).not.toBeNull();
     });
 
-    // Base.jsx hands this in as a prop, so the slot sits inside the column.
+    // Base.tsx hands this in as a prop, so the slot sits inside the column.
     it("contains the aboveContentFeed slot", () => {
       const { container } = render(
         <DiscoveryStreamBase

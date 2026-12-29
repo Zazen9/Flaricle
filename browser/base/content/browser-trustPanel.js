@@ -474,6 +474,17 @@ class TrustPanel {
 
       addEventListeners("");
 
+      const { bindLoginButton } = ChromeUtils.importESModule(
+        "resource:///modules/FlaricleLogin.sys.mjs"
+      );
+      for (const suffix of ["", "-redesign"]) {
+        bindLoginButton(
+          document.getElementById("trustpanel-remember-login" + suffix),
+          () => window.gBrowser.selectedBrowser,
+          () => PanelMultiView.hidePopup(this.#popup)
+        );
+      }
+
       // Redesigned panel uses different button IDs - add listeners if elements exist
       const connectionRedesign = document.getElementById(
         "trustpanel-popup-connection-redesign"

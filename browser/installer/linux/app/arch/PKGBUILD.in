@@ -1,0 +1,46 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+pkgname=flaricle
+pkgver=@VERSION@
+pkgrel=@RELEASE@
+pkgdesc="Flaricle web browser"
+arch=('aarch64' 'x86_64')
+url="https://github.com/Zazen9/Flaricle"
+license=('MPL-2.0')
+depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'fontconfig' 'freetype2'
+         'gcc-libs' 'gdk-pixbuf2' 'glib2' 'glibc' 'gtk3' 'libx11' 'libxcb'
+         'libxcomposite' 'libxcursor' 'libxdamage' 'libxext' 'libxfixes'
+         'libxi' 'libxrandr' 'libxrender' 'pango')
+optdepends=('ffmpeg: additional audio and video codecs'
+            'libpulse: PulseAudio output'
+            'xdg-desktop-portal: desktop integration')
+options=('!strip' '!debug')
+source=('flaricle.tar.xz' 'flaricle.desktop')
+sha256sums=('@ARCHIVE_SHA256@' '@DESKTOP_SHA256@')
+
+package() {
+  local target binary size
+  case "$CARCH" in
+    aarch64) target='AArch64' ;;
+    x86_64) target='Advanced Micro Devices X86-64' ;;
+    *) return 1 ;;
+  esac
+
+  for binary in firefox firefox-bin libxul.so; do
+    if [[ $(LC_ALL=C readelf -h "firefox/$binary" | awk -F ': *' '/Machine:/{print $2}') != "$target" ]]; then
+      printf 'Expected a %s build of %s\n' "$CARCH" "$binary" >&2
+      return 1
+    fi
+  done
+
+  install -dm755 "$pkgdir/usr/lib/flaricle" "$pkgdir/usr/bin"
+  cp -a firefox/. "$pkgdir/usr/lib/flaricle/"
+  ln -s ../lib/flaricle/firefox "$pkgdir/usr/bin/flaricle"
+  install -Dm644 flaricle.desktop "$pkgdir/usr/share/applications/flaricle.desktop"
+  for size in 16 32 48 64 128; do
+    install -Dm644 "firefox/browser/chrome/icons/default/default$size.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x$size/apps/flaricle.png"
+  done
+}

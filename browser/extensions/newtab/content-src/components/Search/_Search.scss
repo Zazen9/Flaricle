@@ -72,7 +72,7 @@ $search-height-new: 52px;
   }
 }
 
-// Sentinel observed by IntersectionObserver in Base.jsx — when it
+// Sentinel observed by IntersectionObserver in Base.tsx — when it
 // leaves the viewport the search-wrapper is stuck at the top.
 .sticky-search-sentinel {
   grid-column: 1 / -1;

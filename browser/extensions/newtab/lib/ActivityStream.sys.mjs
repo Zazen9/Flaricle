@@ -356,14 +356,6 @@ function storiesRegionLocaleMatches(geo, locale) {
   }).matches(geo, locale);
 }
 
-// Determine if spocs should be shown for a geo/locale
-function showSpocs({ geo }) {
-  const spocsGeoString =
-    lazy.NimbusFeatures.pocketNewtab.getVariable("regionSpocsConfig") || "";
-  const spocsGeo = spocsGeoString.split(",").map(s => s.trim());
-  return spocsGeo.includes(geo);
-}
-
 function showWeather({ geo }) {
   return csvPrefHasValue(REGION_WEATHER_CONFIG, geo);
 }
@@ -691,22 +683,21 @@ const PREFS_ENTRIES = [
     "showSponsored",
     {
       title: "User pref for sponsored Pocket content",
-      value: true,
+      value: false,
     },
   ],
   [
     "system.showSponsored",
     {
       title: "System pref for sponsored Pocket content",
-      // This pref is dynamic as the sponsored content depends on the region
-      getValue: showSpocs,
+      value: false,
     },
   ],
   [
     "showSponsoredTopSites",
     {
       title: "Show sponsored top sites",
-      value: true,
+      value: false,
     },
   ],
   [
@@ -1011,7 +1002,7 @@ const PREFS_ENTRIES = [
     "telemetry",
     {
       title: "Enable system error and usage data collection",
-      value: true,
+      value: false,
       value_local_dev: false,
     },
   ],
@@ -2618,7 +2609,7 @@ const PREFS_ENTRIES = [
     {
       title:
         "'Support Firefox' pref on 'about:settings#home' page. Toggles all sponsored results on and off at the same time",
-      value: true,
+      value: false,
     },
   ],
   [
@@ -2772,7 +2763,7 @@ const FEEDS_DATA = [
     name: "telemetry",
     factory: () => new lazy.TelemetryFeed(),
     title: "Relays telemetry-related actions to PingCentre",
-    value: true,
+    value: false,
   },
   {
     name: "favicon",

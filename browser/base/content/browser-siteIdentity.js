@@ -221,6 +221,15 @@ var gIdentityHandler = {
       this.onPopupHidden(event);
     });
 
+    const { bindLoginButton } = ChromeUtils.importESModule(
+      "resource:///modules/FlaricleLogin.sys.mjs"
+    );
+    bindLoginButton(
+      document.getElementById("identity-popup-remember-login"),
+      () => gBrowser.selectedBrowser,
+      () => this.hidePopup()
+    );
+
     const COMMANDS = {
       "identity-popup-security-button": () => {
         this.showSecuritySubView();

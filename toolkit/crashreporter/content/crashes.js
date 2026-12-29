@@ -52,6 +52,9 @@ function populateReportLists() {
     return;
   }
 
+  if (!CrashSubmit.enabled) {
+    document.getElementById("submitAllUnsubmittedReports").hidden = true;
+  }
   const reports = CrashReports.getReports();
   const dateFormatter = new Services.intl.DateTimeFormat(undefined, {
     timeStyle: "short",
@@ -94,6 +97,10 @@ function addReportRow(isPending, isIgnored, id, date, dateFormatter) {
   if (isPending) {
     if (isIgnored) {
       row.classList.add("ignored");
+    }
+    if (!CrashSubmit.enabled) {
+      document.getElementById("unsubmitted").appendChild(row);
+      return;
     }
     const buttonTemplate = document.getElementById("crashSubmitButton");
     const button = document

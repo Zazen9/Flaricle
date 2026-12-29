@@ -679,6 +679,12 @@ void SetResultAndDispatchSuccessEvent(
 
   aRequest->AssertIsOnOwningThread();
 
+  if (aTransaction && !aTransaction->IsAborted() &&
+      aTransaction->Database()->HasRevokedGrant()) {
+    aTransaction->Abort(NS_ERROR_DOM_INDEXEDDB_ABORT_ERR);
+    DispatchErrorEvent(aRequest, NS_ERROR_DOM_INDEXEDDB_ABORT_ERR, aTransaction);
+    return;
+  }
   if (aTransaction && aTransaction->IsAborted()) {
     DispatchErrorEvent(aRequest, aTransaction->AbortCode(), aTransaction);
     return;
@@ -1039,6 +1045,9 @@ void BackgroundFactoryRequestChild::HandleResponse(
     return database;
   }();
 
+  if (database && database->HasRevokedGrant()) {
+    database->Close();
+  }
   if (!database || database->IsClosed()) {
     // If the database was closed already, which is only possible if we fired an
     // "upgradeneeded" event, then we shouldn't fire a "success" event here.
@@ -1203,9 +1212,7 @@ bool BackgroundDatabaseChild::EnsureDOMObject() {
   auto& factory =
       static_cast<BackgroundFactoryChild*>(Manager())->GetDOMObject();
 
-  if (!factory.GetRelevantGlobal()) {
-    // Already disconnected from global.
-
+  if (!factory.GetRelevantGlobal() || factory.HasRevokedGrant()) {
     // We need to clear mOpenRequestActor here, since that would otherwise be
     // done by ReleaseDOMObject, which cannot be called if EnsureDOMObject
     // failed.

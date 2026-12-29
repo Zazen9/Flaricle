@@ -575,6 +575,9 @@ already_AddRefed<CacheStorage> WorkerGlobalScope::GetCaches(ErrorResult& aRv) {
   if (!mCacheStorage) {
     mCacheStorage = CacheStorage::CreateOnWorker(cache::DEFAULT_NAMESPACE, this,
                                                  mWorkerPrivate, aRv);
+    if (mCacheStorage) {
+      mCacheStorage->SetStorageAccessGrant(CurrentStorageAccessGrant());
+    }
   }
 
   RefPtr<CacheStorage> ref = mCacheStorage;
@@ -849,6 +852,20 @@ already_AddRefed<Promise> WorkerGlobalScope::Fetch(
   return FetchRequest(this, aInput, aInit, aCallerType, aRv);
 }
 
+StorageAccessGrant* WorkerGlobalScope::CurrentStorageAccessGrant() {
+  if ((!mWorkerPrivate->UseRegularPrincipal() ||
+       !mWorkerPrivate->UsingStorageAccess()) &&
+      !mWorkerPrivate->StoragePermissionExpired()) {
+    return nullptr;
+  }
+  if (!mStorageAccessGrant) {
+    mStorageAccessGrant =
+        new StorageAccessGrant(mWorkerPrivate->StoragePermissionDeadline(),
+                               mWorkerPrivate->TimedDocumentGrant());
+  }
+  return mStorageAccessGrant;
+}
+
 already_AddRefed<IDBFactory> WorkerGlobalScope::GetIndexedDB(
     JSContext* aCx, ErrorResult& aErrorResult) {
   AssertIsOnWorkerThread();
@@ -887,6 +904,9 @@ already_AddRefed<IDBFactory> WorkerGlobalScope::GetIndexedDB(
 
     indexedDB = res.unwrap();
     mIndexedDB = indexedDB;
+    if (mIndexedDB) {
+      mIndexedDB->SetStorageAccessGrant(CurrentStorageAccessGrant());
+    }
   }
 
   return indexedDB.forget();
@@ -1031,7 +1051,14 @@ void WorkerGlobalScope::ReportToConsole(
                                       aArgs, aLocation);
 }
 
-void WorkerGlobalScope::StorageAccessPermissionGranted() {
+void WorkerGlobalScope::StorageAccessPermissionChanged(bool aGranted) {
+  if (mStorageAccessGrant &&
+      (!aGranted || !mStorageAccessGrant->UpdateDeadline(
+                        mWorkerPrivate->StoragePermissionDeadline(),
+                        mWorkerPrivate->TimedDocumentGrant()))) {
+    auto grant = std::move(mStorageAccessGrant);
+    grant->Revoke();
+  }
   // Reset the IndexedDB factory.
   mIndexedDB = nullptr;
 

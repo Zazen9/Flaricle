@@ -68,6 +68,9 @@ skip-if = [
 
 ["test_context.py"]
 
+["test_cookie_site_restart.py"]
+skip-if = ["!manage_instance", "os == 'android'"]
+
 ["test_cookies.py"]
 
 ["test_crash.py"]

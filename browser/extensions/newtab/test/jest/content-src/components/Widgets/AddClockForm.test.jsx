@@ -7,7 +7,7 @@ import { AddClockForm } from "content-src/components/Widgets/Clocks/AddClockForm
 import {
   CLOCK_CITIES,
   clockCityFluentId,
-} from "content-src/components/Widgets/Clocks/ClockCityRegistry.mjs";
+} from "content-src/components/Widgets/Clocks/ClockCityRegistry";
 
 const SUPPORTED_TIME_ZONES = [
   "Europe/Berlin",

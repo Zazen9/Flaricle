@@ -573,6 +573,7 @@ class nsPIDOMWindowInner : public mozIDOMWindow {
   RefPtr<mozilla::GenericPromise> SaveStorageAccessPermissionRevoked();
 
   bool UsingStorageAccess();
+  uint64_t StorageAccessGeneration() const { return mStorageAccessGeneration; }
 
   mozilla::dom::WebIdentityHandler* GetOrCreateWebIdentityHandler();
 
@@ -631,6 +632,7 @@ class nsPIDOMWindowInner : public mozIDOMWindow {
   RefPtr<mozilla::dom::Performance> mPerformance;
   mozilla::UniquePtr<mozilla::dom::TimeoutManager> mTimeoutManager;
   RefPtr<mozilla::dom::WebIdentityHandler> mWebIdentityHandler;
+  uint64_t mStorageAccessGeneration = 1;
 
   RefPtr<mozilla::dom::Navigation> mNavigation;
 

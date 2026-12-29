@@ -3,7 +3,7 @@
  * You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { act, renderHook } from "@testing-library/react";
-import { useZeroPinDrop } from "content-src/components/TopSites/useZeroPinDrop.jsx";
+import { useZeroPinDrop } from "content-src/components/TopSites/useZeroPinDrop";
 import { isSponsored } from "content-src/components/TopSites/TopSitesConstants";
 
 // A placeholder ref whose rect contains (50, 50) but not (500, 500).

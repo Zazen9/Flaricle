@@ -52,6 +52,8 @@ if CONFIG["MOZ_APP_VERSION"]:
 else:
     warning("New Tab runtime metrics not generated: MOZ_APP_VERSION is unavailable.")
 FINAL_TARGET_FILES.lib += [
+    "!../lib/DiscoveryStreamImpressions.sys.mjs",
+    "!../lib/RoutedActions.mjs",
     "../lib/**",
 ]
 FINAL_TARGET_FILES.common += [

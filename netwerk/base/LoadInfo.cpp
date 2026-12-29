@@ -692,7 +692,9 @@ LoadInfo::LoadInfo(dom::CanonicalBrowsingContext* aBrowsingContext,
 }
 
 LoadInfo::LoadInfo(const LoadInfo& rhs)
-    : mLoadingPrincipal(rhs.mLoadingPrincipal),
+    : mTimedDocumentGrant(rhs.mTimedDocumentGrant),
+      mTimedDocumentGrantGeneration(rhs.mTimedDocumentGrantGeneration),
+      mLoadingPrincipal(rhs.mLoadingPrincipal),
       mTriggeringPrincipal(rhs.mTriggeringPrincipal),
       mPrincipalToInherit(rhs.mPrincipalToInherit),
       mTopLevelPrincipal(rhs.mTopLevelPrincipal),

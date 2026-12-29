@@ -115,12 +115,14 @@ struct CacheMatchAllArgs
 struct CachePutAllArgs
 {
   CacheRequestResponse[] requestResponseList;
+  uint64_t storageGrantGeneration;
 };
 
 struct CacheDeleteArgs
 {
   CacheRequest request;
   CacheQueryParams params;
+  uint64_t storageGrantGeneration;
 };
 
 struct CacheKeysArgs
@@ -145,11 +147,13 @@ struct StorageHasArgs
 struct StorageOpenArgs
 {
   nsString key;
+  uint64_t storageGrantGeneration;
 };
 
 struct StorageDeleteArgs
 {
   nsString key;
+  uint64_t storageGrantGeneration;
 };
 
 struct StorageKeysArgs

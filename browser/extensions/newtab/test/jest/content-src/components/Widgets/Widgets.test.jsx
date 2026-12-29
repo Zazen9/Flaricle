@@ -1,4 +1,4 @@
-import { WIDGET_ROW_COMPONENTS } from "content-src/components/Widgets/WidgetsComponentRegistry.jsx";
+import { WIDGET_ROW_COMPONENTS } from "content-src/components/Widgets/WidgetsComponentRegistry";
 import { WidgetLocationContext } from "content-src/components/Widgets/WidgetPlacement";
 import { useContext } from "react";
 import { render, fireEvent, createEvent, act } from "@testing-library/react";

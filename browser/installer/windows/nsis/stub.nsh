@@ -82,7 +82,7 @@ Var AppLaunchWaitTickCount
 Var TimerHandle
 
 ; Set AbortInstallation to "true" to prevent the installation "Pages" from starting, while still allowing
-; SendPing to complete.
+; CloseInstaller to complete.
 Var AbortInstallation
 
 !define ARCH_X86 1
@@ -90,9 +90,6 @@ Var AbortInstallation
 !define ARCH_AARCH64 3
 Var ArchToInstall
 
-; Uncomment the following to prevent pinging the metrics server when testing
-; the stub installer
-;!define STUB_DEBUG
 
 !define StubURLVersion "v14"
 
@@ -261,7 +258,6 @@ Var ArchToInstall
 !include "common.nsh"
 
 
-!insertmacro CopyPostSigningData
 !insertmacro ElevateUAC
 !insertmacro GetLongPath
 !insertmacro GetPathFromString
@@ -410,8 +406,7 @@ FunctionEnd
 
 Function createInstall
   ${If} $AbortInstallation != "false"
-    ; Skip the installation, but first send the telemetry
-    Call SendPing
+    Call CloseInstaller
     ; Abort in this context skips the "page"
     Abort
   ${EndIf}
@@ -746,56 +741,12 @@ Function LaunchFullInstaller
   ${StartTimer} ${InstallIntervalMS} CheckInstall
 FunctionEnd
 
-Function SendPing
+Function CloseInstaller
   HideWindow
 
-  ; Get the tick count for the completion of all phases.
-  System::Call "kernel32::GetTickCount()l .s"
-  Pop $EndFinishPhaseTickCount
-
-  ; When the value of $IsDownloadFinished is false the download was started
-  ; but didn't finish. In this case the tick count stored in
-  ; $EndFinishPhaseTickCount is used to determine how long the download was
-  ; in progress.
   ${If} "$IsDownloadFinished" == "false"
-    StrCpy $EndDownloadPhaseTickCount "$EndFinishPhaseTickCount"
-    ; Cancel the download in progress
     InetBgDL::Get /RESET /END
   ${EndIf}
-
-  ; When $DownloadFirstTransferSeconds equals an empty string the download
-  ; never successfully started so set the value to 0. It will be possible to
-  ; determine that the download didn't successfully start from the seconds for
-  ; the last download.
-  ${If} "$DownloadFirstTransferSeconds" == ""
-    StrCpy $DownloadFirstTransferSeconds "0"
-  ${EndIf}
-
-  ; When $StartLastDownloadTickCount equals an empty string the download never
-  ; successfully started so set the value to $EndDownloadPhaseTickCount to
-  ; compute the correct value.
-  ${If} $StartLastDownloadTickCount == ""
-    ; This could happen if the download never successfully starts
-    StrCpy $StartLastDownloadTickCount "$EndDownloadPhaseTickCount"
-  ${EndIf}
-
-  ; When $EndPreInstallPhaseTickCount equals 0 the installation phase was
-  ; never completed so set its value to $EndFinishPhaseTickCount to compute
-  ; the correct value.
-  ${If} "$EndPreInstallPhaseTickCount" == "0"
-    StrCpy $EndPreInstallPhaseTickCount "$EndFinishPhaseTickCount"
-  ${EndIf}
-
-  ; When $EndInstallPhaseTickCount equals 0 the installation phase was never
-  ; completed so set its value to $EndFinishPhaseTickCount to compute the
-  ; correct value.
-  ${If} "$EndInstallPhaseTickCount" == "0"
-    StrCpy $EndInstallPhaseTickCount "$EndFinishPhaseTickCount"
-  ${EndIf}
-
-  GetFunctionAddress $0 PrepareStubInstallPing
-  Push $0
-  Call SendTelemetryPing
 
   ; The following will exit the installer
   SetAutoClose true
@@ -866,17 +817,6 @@ Function FinishInstall
   ${EndIf}
 
   StrCpy $ExitCode "${ERR_SUCCESS}"
-
-  ${CopyPostSigningData}
-  Pop $PostSigningData
-
-  Call IsInstallerLaunchedByDesktopLauncher
-  Pop $0
-  ${If} $0 == 1
-    Push "desktoplauncher"
-    Call SetDlsourceFieldInPostSigningData
-    Call UpdateInstalledPostSigningDataFile
-  ${EndIf}
 
   Call LaunchApp
 FunctionEnd
@@ -1019,7 +959,7 @@ Function WaitForAppLaunch
     WebBrowser::CancelTimer $TimerHandle
     StrCpy $ProgressCompleted "${PROGRESS_BAR_APP_LAUNCH_END_STEP}"
     Call SetProgressBars
-    Call SendPing
+    Call CloseInstaller
     Return
   ${EndIf}
 
@@ -1028,7 +968,7 @@ Function WaitForAppLaunch
   ${If} $0 >= ${AppLaunchWaitTimeoutMS}
     ; We've waited an unreasonably long time, so just exit.
     WebBrowser::CancelTimer $TimerHandle
-    Call SendPing
+    Call CloseInstaller
     Return
   ${EndIf}
 
@@ -1047,7 +987,7 @@ Function DisplayDownloadError
 
   MessageBox MB_OKCANCEL|MB_ICONSTOP "$(ERROR_DOWNLOAD_CONT)" IDCANCEL +2 IDOK +1
   Call LaunchHelpPage
-  Call SendPing
+  Call CloseInstaller
 FunctionEnd
 
 Function LaunchHelpPage

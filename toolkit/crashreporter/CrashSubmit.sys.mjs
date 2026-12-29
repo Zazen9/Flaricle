@@ -388,6 +388,13 @@ Submitter.prototype = {
 // ===================================
 // External API goes here
 export var CrashSubmit = {
+  get enabled() {
+    return Services.prefs.getBoolPref(
+      "browser.crashReports.submitEnabled",
+      true
+    );
+  },
+
   // A set of strings representing how a user submitted a given crash
   SUBMITTED_FROM_AUTO: "Auto",
   SUBMITTED_FROM_INFOBAR: "Infobar",
@@ -422,6 +429,9 @@ export var CrashSubmit = {
    *          submission succeeds and rejected otherwise.
    */
   submit: function CrashSubmit_submit(id, submittedFrom, params) {
+    if (!this.enabled) {
+      return Promise.reject(new Error("Crash submission is disabled"));
+    }
     params = params || {};
     let recordSubmission = false;
     let noThrottle = false;

@@ -1704,7 +1704,7 @@ parent:
                                                   nsCString aTrackingOrigin,
                                                   StorageAccessPromptChoices aAllowMode,
                                                   StorageAccessPermissionGrantedReason? aReason,
-                                                  bool aFrameOnly)
+                                                  bool aFrameOnly, uint64_t aIdentityRequestId, uint64_t aFrameWindowId)
           returns (bool granted);
 
     async CompleteAllowAccessFor(MaybeDiscardedBrowsingContext aParentContext,

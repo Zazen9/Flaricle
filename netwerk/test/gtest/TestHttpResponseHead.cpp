@@ -44,6 +44,42 @@ void AssertRoundTrips(const nsHttpResponseHead& aHead) {
   }
 }
 
+TEST(TestHttpResponseHead, PartialResponseStart)
+{
+  nsCString partial;
+  auto locate = [&](const nsACString& bytes) {
+    return rust_net_locate_response_start(&bytes, &partial, false, false);
+  };
+  EXPECT_EQ(locate("junkHt"_ns), -1);
+  EXPECT_EQ(partial, "Ht"_ns);
+  EXPECT_EQ(locate("T"_ns), -1);
+  EXPECT_EQ(partial, "HtT"_ns);
+  EXPECT_EQ(locate("p/1.1"_ns), 4);
+  EXPECT_EQ(partial, "HtTp/1."_ns);
+
+  partial.AssignLiteral("Ht");
+  EXPECT_EQ(locate("Xhttp/1."_ns), 1);
+  EXPECT_TRUE(partial.IsEmpty());
+}
+
+TEST(TestHttpResponseHead, LegacyResponseStart)
+{
+  nsCString partial;
+  auto locate = [&](const nsACString& bytes, bool probe, bool legacy) {
+    auto offset =
+        rust_net_locate_response_start(&bytes, &partial, probe, legacy);
+    EXPECT_TRUE(partial.IsEmpty());
+    return offset;
+  };
+  EXPECT_EQ(locate("\t ICY ok"_ns, false, true), 2);
+  EXPECT_EQ(locate("\fICY ok"_ns, false, true), -1);
+  EXPECT_EQ(locate("hTtP/3"_ns, false, true), 0);
+  EXPECT_EQ(locate(" HTTP/2"_ns, false, false), -1);
+  EXPECT_EQ(locate("junkHTTP/2"_ns, false, true), -1);
+  EXPECT_EQ(locate("ICY "_ns, true, true), -1);
+  EXPECT_EQ(locate("hTt"_ns, true, true), 0);
+}
+
 TEST(TestHttpResponseHead, CachedMetadataBoundaries)
 {
   nsHttpResponseHead head;
@@ -493,6 +529,16 @@ TEST(HttpFields, EditedResponseRetainsOriginal)
       ASSERT_EQ(NS_OK, headers.GetHeader(nsHttp::Accept, value));
       EXPECT_TRUE(value.IsEmpty());
     }
+    size_t visited = 0;
+    ASSERT_EQ(NS_OK, headers.VisitHeaders(
+                         nsHttpHeaderArray::eFilterResponseOriginal,
+                         [&](const nsACString& name, const nsACString& value) {
+                           EXPECT_EQ(name, "aCcEpT"_ns);
+                           EXPECT_EQ(value, "original"_ns);
+                           ++visited;
+                           return NS_OK;
+                         }));
+    EXPECT_EQ(visited, 1u);
     nsCString original;
     headers.FlattenOriginalHeader(original);
     EXPECT_EQ(original, "aCcEpT: original\r\n"_ns);

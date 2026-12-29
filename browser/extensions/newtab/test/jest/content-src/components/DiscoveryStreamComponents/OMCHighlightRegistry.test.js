@@ -9,8 +9,8 @@ import {
   getRegistryEntry,
   resolveText,
   resolveImage,
-} from "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightRegistry.mjs";
-import { SLOTS } from "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightSlots.mjs";
+} from "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightRegistry";
+import { SLOTS } from "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightSlots";
 
 describe("OMCHighlightRegistry", () => {
   describe("getRegistryEntry", () => {

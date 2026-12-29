@@ -116,7 +116,6 @@ FINAL_TARGET_FILES.actors += [
     "DOMFullscreenParent.sys.mjs",
     "EncryptedMediaChild.sys.mjs",
     "EncryptedMediaParent.sys.mjs",
-    "FlaricleDarkPageChild.sys.mjs",
     "FormValidationChild.sys.mjs",
     "FormValidationParent.sys.mjs",
     "LightweightThemeChild.sys.mjs",
@@ -144,6 +143,32 @@ FINAL_TARGET_FILES.actors += [
     "WebRTCChild.sys.mjs",
     "WebRTCParent.sys.mjs",
 ]
+
+GeneratedFile(
+    "FlaricleDarkPageChild.sys.mjs",
+    script="/browser/tools/emit-typescript.py",
+    inputs=["FlaricleDarkPageChild.sys.ts"],
+    extra_deps=[
+        "/browser/tools/emit-typescript.cjs",
+        "/third_party/node/vendor-inputs.hash",
+        "generated/FlaricleDarkPageChild.sys.mjs",
+    ],
+)
+
+FINAL_TARGET_FILES.actors += ["!FlaricleDarkPageChild.sys.mjs"]
+
+GeneratedFile(
+    "FlariclePagePromptsChild.sys.mjs",
+    script="/browser/tools/emit-typescript.py",
+    inputs=["FlariclePagePromptsChild.sys.ts"],
+    extra_deps=[
+        "/browser/tools/emit-typescript.cjs",
+        "/third_party/node/vendor-inputs.hash",
+        "generated/FlariclePagePromptsChild.sys.mjs",
+    ],
+)
+
+FINAL_TARGET_FILES.actors += ["!FlariclePagePromptsChild.sys.mjs"]
 
 BROWSER_CHROME_MANIFESTS += [
     "test/browser/browser.toml",

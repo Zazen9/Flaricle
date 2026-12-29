@@ -191,19 +191,16 @@ Function .onUserAbort
       ; The cancel button was clicked
       StrCpy $ExitCode "${ERR_DOWNLOAD_CANCEL}"
       Call LaunchHelpPage
-      Call SendPing
+      Call CloseInstaller
     ${Else}
       ; Either the continue button was clicked or the dialog was dismissed
       Call StartDownload
     ${EndIf}
   ${Else}
     StrCpy $ExitCode "${ERR_USER_CANCELLED_BEFORE_DOWNLOAD}"
-    Call SendPing
+    Call CloseInstaller
   ${EndIf}
 
-  ; Aborting the abort will allow SendPing to hide the installer window and
-  ; close the installer after it sends the metrics ping, or allow us to just go
-  ; back to installing if that's what the user selected.
   Abort
 FunctionEnd
 

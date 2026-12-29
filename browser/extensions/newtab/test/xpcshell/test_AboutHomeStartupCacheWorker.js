@@ -174,7 +174,7 @@ add_task(async function test_cache_worker() {
   let passedState = null;
 
   // window.NewtabRenderUtils.renderCache is the exposed API from
-  // activity-stream.jsx that the script is expected to call to hydrate
+  // activity-stream.tsx that the script is expected to call to hydrate
   // the pre-rendered markup. We'll implement that, and use that to ensure
   // that the passed in state object matches the state we sent into the
   // worker.

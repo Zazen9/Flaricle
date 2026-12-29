@@ -4,7 +4,7 @@
 
 import { createRef, StrictMode, useLayoutEffect, useRef } from "react";
 import { render } from "@testing-library/react";
-import { OrderedSlots } from "content-src/lib/OrderedSlots.jsx";
+import { OrderedSlots } from "content-src/lib/OrderedSlots";
 
 let mountChecks;
 

@@ -6,6 +6,7 @@
 #define mozilla_dom_cache_CacheStorage_h
 
 #include "mozilla/UniquePtr.h"
+#include "mozilla/dom/StorageAccessGrant.h"
 #include "mozilla/dom/cache/TypeUtils.h"
 #include "mozilla/dom/cache/Types.h"
 #include "nsCOMPtr.h"
@@ -46,6 +47,11 @@ class CacheStorage final : public nsISupports,
   using PBackgroundChild = mozilla::ipc::PBackgroundChild;
 
  public:
+  void SetStorageAccessGrant(StorageAccessGrant* aGrant) {
+    MOZ_ASSERT(!mStorageAccessGrant);
+    mStorageAccessGrant = aGrant;
+  }
+
   static already_AddRefed<CacheStorage> CreateOnMainThread(
       Namespace aNamespace, nsIGlobalObject* aGlobal, nsIPrincipal* aPrincipal,
       bool aForceTrustedOrigin, ErrorResult& aRv);
@@ -103,6 +109,7 @@ class CacheStorage final : public nsISupports,
 
   bool HasStorageAccess(UseCounter aLabel, UseCounterWorker aLabelWorker) const;
 
+  RefPtr<StorageAccessGrant> mStorageAccessGrant;
   const Namespace mNamespace;
   nsCOMPtr<nsIGlobalObject> mGlobal;
   const UniquePtr<mozilla::ipc::PrincipalInfo> mPrincipalInfo;

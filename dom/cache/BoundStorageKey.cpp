@@ -234,7 +234,7 @@ auto BoundStorageKeyCacheStorage::Open(const nsAString& aKey, ErrorResult& aRv)
   RefPtr<OpenResultPromise::Private> promise{
       new OpenResultPromise::Private(__func__)};
   RunRequest(Entry<OpenResultPromise::Private>{
-      promise, StorageOpenArgs{nsString(aKey)}});
+      promise, StorageOpenArgs{nsString(aKey), 0}});
 
   return promise.forget();
 }
@@ -269,7 +269,7 @@ auto BoundStorageKeyCacheStorage::Delete(const nsAString& aKey,
   RefPtr<DeleteResultPromise::Private> promise{
       new DeleteResultPromise::Private(__func__)};
   RunRequest(Entry<DeleteResultPromise::Private>{
-      promise, StorageDeleteArgs{nsString(aKey)}});
+      promise, StorageDeleteArgs{nsString(aKey), 0}});
 
   return promise.forget();
 }

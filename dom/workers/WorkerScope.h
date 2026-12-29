@@ -66,6 +66,7 @@ class FontFaceSet;
 class Function;
 class FunctionOrTrustedScriptOrString;
 class IDBFactory;
+class StorageAccessGrant;
 class OnErrorEventHandlerNonNull;
 template <typename T>
 class Optional;
@@ -427,7 +428,7 @@ class WorkerGlobalScope : public WorkerGlobalScopeBase {
 
   void ConsumeWindowInteraction();
 
-  void StorageAccessPermissionGranted();
+  void StorageAccessPermissionChanged(bool aGranted);
 
   virtual void OnDocumentVisible(bool aVisible) {}
 
@@ -451,6 +452,8 @@ class WorkerGlobalScope : public WorkerGlobalScopeBase {
   RefPtr<WorkerNavigator> mNavigator;
   RefPtr<FontFaceSet> mFontFaceSet;
   RefPtr<Performance> mPerformance;
+  StorageAccessGrant* CurrentStorageAccessGrant();
+  RefPtr<StorageAccessGrant> mStorageAccessGrant;
   RefPtr<IDBFactory> mIndexedDB;
   RefPtr<cache::CacheStorage> mCacheStorage;
   RefPtr<DebuggerNotificationManager> mDebuggerNotificationManager;

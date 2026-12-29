@@ -5646,6 +5646,12 @@
   value: true
   mirror: always
 
+# Allow a prior FedCM identity permission to authorize a storage access request.
+- name: dom.storage_access.fedcm_grants
+  type: bool
+  value: true
+  mirror: always
+
 # Storage-access API.
 - name: dom.storage_access.enabled
   type: bool
@@ -19190,6 +19196,13 @@
 - name:  privacy.resistFingerprinting.randomization.canvas.use_siphash
   type: RelaxedAtomicBool
   value: false
+  mirror: always
+
+# Upper bound in seconds for session-only storage access records; zero uses the
+# platform's normal persistence policy.
+- name: privacy.restrict3rdpartystorage.session_grant_limit
+  type: uint32_t
+  value: 0
   mirror: always
 
 # Anti-tracking permission expiration.

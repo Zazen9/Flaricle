@@ -7,6 +7,7 @@
 
 #include "mozilla/InitializedOnce.h"
 #include "mozilla/RefPtr.h"
+#include "mozilla/dom/StorageAccessGrant.h"
 #include "mozilla/dom/cache/ActorChild.h"
 #include "mozilla/dom/cache/BoundStorageKey.h"
 #include "mozilla/dom/cache/PCacheOpChild.h"
@@ -43,13 +44,13 @@ class CacheOpChild final : public PCacheOpChild,
   // their ExecuteOp() factory method.
   CacheOpChild(SafeRefPtr<CacheWorkerRef> aWorkerRef, nsIGlobalObject* aGlobal,
                nsISupports* aParent, RefPtr<Promise>& aPromise,
-               ActorChild* aParentActor);
+               ActorChild* aParentActor, StorageAccessGrant* aGrant);
 
   // Below overload is used by BoundStorageKey APIs; passing in
   // CacheStoragePromise
   CacheOpChild(SafeRefPtr<CacheWorkerRef> aWorkerRef, nsIGlobalObject* aGlobal,
                nsISupports* aParent, RefPtr<CacheStoragePromise>& aPromise,
-               ActorChild* aParentActor);
+               ActorChild* aParentActor, StorageAccessGrant* aGrant);
 
   ~CacheOpChild();
 
@@ -97,6 +98,7 @@ class CacheOpChild final : public PCacheOpChild,
   // Hold the parent Cache or CacheStorage object alive until this async
   // operation completes.
   nsCOMPtr<nsISupports> mParent;
+  const RefPtr<StorageAccessGrant> mStorageAccessGrant;
   LazyInitializedOnceEarlyDestructible<const PromiseType> mPromise;
   ActorChild* mParentActor;
 };

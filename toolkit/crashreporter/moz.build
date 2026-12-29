@@ -26,6 +26,9 @@ FINAL_LIBRARY = "xul"
 DIRS += ["annotations"]
 
 if CONFIG["MOZ_CRASHREPORTER"]:
+    if CONFIG["MOZ_BUILD_APP"] == "browser":
+        DEFINES["MOZ_BUILD_APP_IS_BROWSER"] = True
+
     if CONFIG["OS_ARCH"] != "WINNT":
         USE_LIBS += [
             "breakpad_client",

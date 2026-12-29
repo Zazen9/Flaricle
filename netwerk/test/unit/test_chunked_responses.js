@@ -57,13 +57,12 @@ function endTests() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Test 1: FAIL because of overflowed chunked size. The parser uses long so
-//         the test case uses >64bit to fail on all platforms.
+// Test 1: The first chunk size above UINT32_MAX is rejected.
 test_flags[1] = CL_EXPECT_LATE_FAILURE | CL_ALLOW_UNKNOWN_CL;
 
 // eslint-disable-next-line no-unused-vars
 function handler1(metadata, response) {
-  var body = "12345678123456789\r\ndata never reached";
+  var body = "100000000\r\ndata never reached";
 
   response.seizePower();
   response.write("HTTP/1.1 200 OK\r\n");

@@ -629,7 +629,7 @@ pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false, sticky);
 // exposed to the user in the UI, and it's sticky so that its user-branch value
 // persists regardless of whatever Firefox Suggest scenarios, with their various
 // default-branch values, the user is enrolled in over time.
-pref("browser.urlbar.suggest.quicksuggest.sponsored", false, sticky);
+pref("browser.urlbar.suggest.quicksuggest.sponsored", false, locked);
 
 // Whether online Firefox Suggest is available to the user. This is only
 // relevant when Suggest overall is enabled [1].
@@ -752,7 +752,7 @@ pref("browser.urlbar.resultMenu.keyboardAccessible", true);
 pref("browser.urlbar.richSuggestions.tail", true);
 
 // If true, top sites may include sponsored ones.
-pref("browser.urlbar.sponsoredTopSites", false);
+pref("browser.urlbar.sponsoredTopSites", false, locked);
 
 // Global toggle for whether the show search terms feature
 // can be used at all, and enabled/disabled by the user.
@@ -1035,15 +1035,11 @@ pref("browser.search.separatePrivateDefault.featureGate", false);
 pref("browser.search.separatePrivateDefault.ui.banner.max", 0);
 
 // Enables search SERP telemetry page categorization.
-pref("browser.search.serpEventTelemetryCategorization.enabled", true);
+pref("browser.search.serpEventTelemetryCategorization.enabled", false, locked);
 
 // Enables an additional, telemetry-only categorization of SERP components
 // after DOMContentLoaded, to compare against the one done after load.
-#ifdef NIGHTLY_BUILD
-pref("browser.search.serpEventTelemetry.dclCategorization.enabled", true);
-#else
-pref("browser.search.serpEventTelemetry.dclCategorization.enabled", false);
-#endif
+pref("browser.search.serpEventTelemetry.dclCategorization.enabled", false, locked);
 
 // A count of Glean SERP categorization event metrics that have been recorded
 // but not yet submitted in a ping. Needed to prevent sending a ping with only
@@ -1095,6 +1091,11 @@ pref("browser.contextual-password-manager.enabled", true);
 
 // Whether the user has opted-in to recommended settings for data features.
 pref("browser.dataFeatureRecommendations.enabled", false);
+
+pref("browser.flaricle.pagePrompts.enabled", true);
+pref("browser.flaricle.pagePrompts.rejectOptionalCookies", true);
+pref("browser.flaricle.pagePrompts.dismissSubscriptions", true);
+pref("browser.flaricle.loginCookies", "");
 
 // Use dark theme variant for PBM windows. This is only supported if the theme
 // sets darkTheme data.
@@ -1722,7 +1723,7 @@ pref("places.pageLanguage.featureGate", true);
 
 // Whether to record the summary of the languages the user browses in, see
 // places.pageLanguage.featureGate, in telemetry.
-pref("places.pageLanguage.telemetry.enabled", false);
+pref("places.pageLanguage.telemetry.enabled", false, locked);
 
 // Enables alternative frecency calculation for origins.
 pref("places.frecency.origins.alternative.featureGate", false);
@@ -1865,7 +1866,6 @@ pref("services.sync.prefs.sync.accessibility.browsewithcaret", true);
 pref("services.sync.prefs.sync.accessibility.typeaheadfind", true);
 pref("services.sync.prefs.sync.accessibility.typeaheadfind.linksonly", true);
 pref("services.sync.prefs.sync.addons.ignoreUserEnabledChanges", true);
-pref("services.sync.prefs.sync.app.shield.optoutstudies.enabled", true);
 // The addons prefs related to repository verification are intentionally
 // not synced for security reasons. If a system is compromised, a user
 // could weaken the pref locally, install an add-on from an untrusted
@@ -1873,7 +1873,6 @@ pref("services.sync.prefs.sync.app.shield.optoutstudies.enabled", true);
 // uncompromised Sync-connected devices.
 pref("services.sync.prefs.sync.browser.contentblocking.category", true);
 pref("services.sync.prefs.sync.browser.contentblocking.features.strict", true);
-pref("services.sync.prefs.sync.browser.crashReports.unsubmittedCheck.autoSubmit2", true);
 pref("services.sync.prefs.sync.browser.ctrlTab.sortByRecentlyUsed", true);
 pref("services.sync.prefs.sync.browser.download.useDownloadDir", true);
 pref("services.sync.prefs.sync.browser.firefox-view.feature-tour", true);
@@ -1883,8 +1882,6 @@ pref("services.sync.prefs.sync.browser.menu.showViewImageInfo", true);
 pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", true);
 pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", true);
 pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSearch", true);
-pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsored", true);
-pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsoredTopSites", true);
 pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.feeds.topsites", true);
 pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.topSitesRows", true);
 pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.feeds.section.topstories", true);
@@ -1928,7 +1925,6 @@ pref("services.sync.prefs.sync.browser.urlbar.suggest.engines", true);
 pref("services.sync.prefs.sync.browser.urlbar.suggest.quickactions", true);
 pref("services.sync.prefs.sync.browser.urlbar.suggest.recentsearches", true);
 pref("services.sync.prefs.sync.browser.urlbar.suggest.quicksuggest.all", true);
-pref("services.sync.prefs.sync.browser.urlbar.suggest.quicksuggest.sponsored", true);
 pref("services.sync.prefs.sync.browser.urlbar.quicksuggest.online.enabled", true);
 pref("services.sync.prefs.sync.dom.disable_open_during_load", true);
 pref("services.sync.prefs.sync.dom.disable_window_flip", true);
@@ -1953,7 +1949,6 @@ pref("services.sync.prefs.sync.media.eme.enabled", true);
 pref("services.sync.prefs.sync-seen.media.eme.enabled", false);
 pref("services.sync.prefs.sync.media.videocontrols.picture-in-picture.video-toggle.enabled", true);
 pref("services.sync.prefs.sync.network.cookie.cookieBehavior", true);
-pref("services.sync.prefs.sync.nimbus.rollouts.enabled", true);
 pref("services.sync.prefs.sync.permissions.default.image", true);
 pref("services.sync.prefs.sync.pref.downloads.disable_button.edit_actions", true);
 pref("services.sync.prefs.sync.pref.privacy.disable_button.cookie_exceptions", true);
@@ -2024,8 +2019,15 @@ pref("browser.topsites.component.enabled", false);
 
 pref("browser.topsites.useRemoteSetting", true);
 // Fetch sponsored Top Sites from Mozilla Tiles Service (Contile)
-pref("browser.topsites.contile.enabled", true);
+pref("browser.topsites.contile.enabled", false, locked);
 pref("browser.topsites.contile.endpoint", "https://contile.services.mozilla.com/v1/tiles");
+
+pref("browser.newtabpage.activity-stream.showSponsored", false, locked);
+pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false, locked);
+pref("browser.newtabpage.activity-stream.showSponsoredCheckboxes", false, locked);
+pref("browser.newtabpage.activity-stream.system.showSponsored", false, locked);
+pref("browser.newtabpage.activity-stream.telemetry", false, locked);
+pref("browser.newtabpage.activity-stream.feeds.telemetry", false, locked);
 
 // Activates preloading of the new tab url.
 pref("browser.newtab.preload", true);
@@ -2166,7 +2168,7 @@ pref("browser.newtabpage.activity-stream.improvesearch.topSiteSearchShortcuts", 
 pref("browser.newtabpage.activity-stream.asrouter.providers.message-groups", "{\"id\":\"message-groups\",\"enabled\":true,\"type\":\"remote-settings\",\"collection\":\"message-groups\",\"updateCycleInMs\":3600000}");
 pref("browser.newtabpage.activity-stream.asrouter.providers.onboarding", "{\"id\":\"onboarding\",\"type\":\"local\",\"localProvider\":\"OnboardingMessageProvider\",\"enabled\":true,\"exclude\":[]}");
 pref("browser.newtabpage.activity-stream.asrouter.providers.cfr", "{\"id\":\"cfr\",\"enabled\":true,\"type\":\"remote-settings\",\"collection\":\"cfr\",\"updateCycleInMs\":3600000}");
-pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "{\"id\":\"messaging-experiments\",\"enabled\":true,\"type\":\"remote-experiments\",\"updateCycleInMs\":3600000}");
+pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "{\"id\":\"messaging-experiments\",\"enabled\":false,\"type\":\"remote-experiments\",\"updateCycleInMs\":3600000}", locked);
 
 // ASRouter user prefs
 pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", true);
@@ -2273,7 +2275,7 @@ pref("browser.newtabpage.activity-stream.discoverystream.region-basic-config", "
 pref("browser.newtabpage.activity-stream.discoverystream.pocket-feed-parameters", "");
 pref("browser.newtabpage.activity-stream.discoverystream.merino-feed-experiment", false);
 
-pref("browser.newtabpage.activity-stream.telemetry.privatePing.enabled", true);
+pref("browser.newtabpage.activity-stream.telemetry.privatePing.enabled", false, locked);
 
 // This preference isn't read anymore, but kept around until we eventually end
 // the rollout that's been setting it. Then we can remove the default here, and
@@ -2323,6 +2325,8 @@ pref("browser.newtabpage.trainhopAddon.xpiBaseURL", "https://archive.mozilla.org
 
 pref("browser.newtabpage.sponsor-protection.enabled", true);
 
+pref("browser.attribution.enabled", false, locked);
+
 // Separate about welcome
 pref("browser.aboutwelcome.enabled", true);
 // Used to set multistage welcome UX
@@ -2331,7 +2335,7 @@ pref("browser.aboutwelcome.screens", "");
 // The gate shows a splash screen while experiments load, then auto-advances.
 // On platforms where experiments are already loaded when the modal opens,
 // skipSplashIfLoaded causes the splash to be skipped via screen targeting.
-pref("browser.aboutwelcome.experimentsGate.enabled", true);
+pref("browser.aboutwelcome.experimentsGate.enabled", false, locked);
 // Whether to skip showing the experiment loading splash screen if Nimbus is
 // already initialized when the preonboarding modal's screen targeting is
 // evaluated.
@@ -2355,24 +2359,9 @@ pref("nimbus.validation.enabled", true);
 pref("nimbus.firstUpdateComplete", false);
 pref("app.normandy.run_interval_seconds", 21600); // 6 hours
 pref("app.normandy.shieldLearnMoreUrl", "https://support.mozilla.org/1/firefox/%VERSION%/%OS%/%LOCALE%/shield");
-#ifdef MOZ_DATA_REPORTING
-  pref("app.shield.optoutstudies.enabled", true);
-#else
-  pref("app.shield.optoutstudies.enabled", false);
-#endif
-
-// Enable the targeting context telemetry by default, but allow it to be
-// disabled, e.g., for artifact builds.
-// See-also: https://bugzilla.mozilla.org/show_bug.cgi?id=1936317
-// See-also: https://bugzilla.mozilla.org/show_bug.cgi?id=1936319
-#if defined(MOZ_ARTIFACT_BUILDS)
-  pref("nimbus.telemetry.targetingContextEnabled", false);
-#else
-  pref("nimbus.telemetry.targetingContextEnabled", true);
-#endif
-
-// Enable Rollouts by default.
-pref("nimbus.rollouts.enabled", true);
+pref("app.shield.optoutstudies.enabled", false, locked);
+pref("nimbus.telemetry.targetingContextEnabled", false, locked);
+pref("nimbus.rollouts.enabled", false, locked);
 
 // Nimbus QA prefs. Used to monitor pref-setting test experiments.
 pref("nimbus.qa.pref-1", "default");
@@ -2780,10 +2769,10 @@ pref("identity.fxaccounts.commands.remoteTabManagement.enabled", true);
 
 // Controls whether or not the client association ping has values set on it
 // when the sync-ui-state:update notification fires.
-pref("identity.fxaccounts.telemetry.clientAssociationPing.enabled", true);
+pref("identity.fxaccounts.telemetry.clientAssociationPing.enabled", false, locked);
 
 // Controls whether the fxAccouintsClientInfo ping is submitted.
-pref("identity.fxaccounts.telemetry.clientInfoPing.enabled", true);
+pref("identity.fxaccounts.telemetry.clientInfoPing.enabled", false, locked);
 
 // Note: when media.gmp-*.visible is true, provided we're running on a
 // supported platform/OS version, the corresponding CDM appears in the
@@ -2872,6 +2861,13 @@ pref("network.cookie.cookieBehavior", 5);
 
 // Enable Dynamic First-Party Isolation in the private browsing mode (BEHAVIOR_PARTITION_FOREIGN).
 pref("network.cookie.cookieBehavior.pbmode", 5);
+
+pref("permissions.isolateBy.userContext", true);
+pref("dom.storage_access.auto_grants", false);
+pref("dom.storage_access.fedcm_grants", false);
+pref("privacy.restrict3rdpartystorage.session_grant_limit", 600);
+pref("privacy.restrict3rdpartystorage.heuristic.navigation", false);
+pref("privacy.restrict3rdpartystorage.heuristic.opened_window_after_interaction", false);
 
 // Enable harmful addon URL blocking by default for all channels, only on desktop.
 pref("privacy.trackingprotection.harmfuladdon.enabled", true);
@@ -3099,9 +3095,11 @@ pref("browser.tabs.remote.tabCacheSize", 0);
 pref("browser.tabs.remote.warmup.maxTabs", 3);
 pref("browser.tabs.remote.warmup.unloadDelayMs", 2000);
 
+pref("browser.crashReports.submitEnabled", false, locked);
+
 // For the about:tabcrashed page
-pref("browser.tabs.crashReporting.sendReport", true);
-pref("browser.tabs.crashReporting.includeURL", false);
+pref("browser.tabs.crashReporting.sendReport", false, locked);
+pref("browser.tabs.crashReporting.includeURL", false, locked);
 
 // Enables the "Unload Tab" context menu item
 pref("browser.tabs.unloadTabInContextMenu", true);
@@ -3241,18 +3239,14 @@ pref("browser.autocomplete.removeRecords.enabled", false);
 // Whether or not the browser should scan for unsubmitted
 // crash reports, and then show a notification for submitting
 // those reports.
-#ifdef NIGHTLY_BUILD
-  pref("browser.crashReports.unsubmittedCheck.enabled", true);
-#else
-  pref("browser.crashReports.unsubmittedCheck.enabled", false);
-#endif
+pref("browser.crashReports.unsubmittedCheck.enabled", false, locked);
 
 // chancesUntilSuppress is how many times we'll show the unsubmitted
 // crash report notification across different days and shutdown
 // without a user choice before we suppress the notification for
 // some number of days.
 pref("browser.crashReports.unsubmittedCheck.chancesUntilSuppress", 4);
-pref("browser.crashReports.unsubmittedCheck.autoSubmit2", false);
+pref("browser.crashReports.unsubmittedCheck.autoSubmit2", false, locked);
 
 // Whether the browser should periodically prune stale crash-related files
 // (InstallTime markers, old submitted/pending reports, and the pending-report

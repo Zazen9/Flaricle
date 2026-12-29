@@ -8,6 +8,7 @@
 #include "mozilla/GlobalTeardownObserver.h"
 #include "mozilla/UniquePtr.h"
 #include "mozilla/dom/BindingDeclarations.h"
+#include "mozilla/dom/StorageAccessGrant.h"
 #include "mozilla/dom/quota/PersistenceType.h"
 #include "nsCOMPtr.h"
 #include "nsCycleCollectionParticipant.h"
@@ -55,6 +56,7 @@ class IDBFactory final : public GlobalTeardownObserver, public nsWrapperCache {
   struct PendingRequestInfo;
   struct IDBFactoryGuard {};
 
+  RefPtr<StorageAccessGrant> mStorageAccessGrant;
   UniquePtr<PrincipalInfo> mPrincipalInfo;
 
   // This will only be set if the factory belongs to a window in a child
@@ -80,6 +82,17 @@ class IDBFactory final : public GlobalTeardownObserver, public nsWrapperCache {
   bool mPrivateBrowsingMode;
 
  public:
+  void SetStorageAccessGrant(StorageAccessGrant* aGrant) {
+    MOZ_ASSERT(!mStorageAccessGrant);
+    mStorageAccessGrant = aGrant;
+  }
+  StorageAccessGrant* GetStorageAccessGrant() const {
+    return mStorageAccessGrant;
+  }
+  bool HasRevokedGrant() const {
+    return mStorageAccessGrant && mStorageAccessGrant->IsRevoked();
+  }
+
   IDBFactory(const IDBFactoryGuard&, bool aAllowed);
 
   static Result<RefPtr<IDBFactory>, nsresult> CreateForWindow(

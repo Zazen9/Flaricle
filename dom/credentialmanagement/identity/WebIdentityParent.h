@@ -28,11 +28,11 @@ class WebIdentityParent final : public PWebIdentityParent {
   }
 
   mozilla::ipc::IPCResult RecvGetIdentityCredential(
-      IdentityCredentialRequestOptions&& aOptions,
+      uint64_t aGeneration, IdentityCredentialRequestOptions&& aOptions,
       const CredentialMediationRequirement& aMediationRequirement,
       bool aHasUserActivation, const GetIdentityCredentialResolver& aResolver);
 
-  mozilla::ipc::IPCResult RecvRequestCancel();
+  mozilla::ipc::IPCResult RecvRequestCancel(uint64_t aGeneration);
 
   mozilla::ipc::IPCResult RecvDisconnectIdentityCredential(
       const IdentityCredentialDisconnectOptions& aOptions,
@@ -51,7 +51,24 @@ class WebIdentityParent final : public PWebIdentityParent {
   mozilla::ipc::IPCResult RecvIsActiveContinuationWindow(
       const IsActiveContinuationWindowResolver& aResolver);
 
+  uint64_t RequestGeneration() const { return mRequestGeneration; }
+  uint64_t RequestId() const { return mRequestId; }
+  bool IsCurrentRequest(uint64_t aId) const { return aId && aId == mRequestId; }
+  bool MatchesProvider(const nsACString& aOrigin) const {
+    return mRequestId && !mProviderOrigin.IsEmpty() &&
+           mProviderOrigin.Equals(aOrigin);
+  }
+  void FinishRequest();
+  void SelectProvider(const nsACString& aConfigURL);
+  uint64_t OwnStorageGrant(const nsACString& aProviderOrigin,
+                           const nsACString& aType);
+
  private:
+  uint64_t mRequestId = 0;
+  uint64_t mRequestGeneration = 0;
+  nsCOMPtr<nsIPrincipal> mRequester;
+  nsCString mProviderOrigin;
+  nsTArray<nsCString> mStorageGrantTypes;
   ~WebIdentityParent() = default;
 };
 

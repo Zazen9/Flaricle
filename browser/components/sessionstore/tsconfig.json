@@ -1,6 +1,7 @@
 {
   "include": [
     "*.mjs",
+    "*.ts",
     "content/*.js",
     "content/*.mjs",
     "types/*.ts",

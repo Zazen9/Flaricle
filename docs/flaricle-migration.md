@@ -2,6 +2,67 @@
 
 Flaricle will use Rust for fork-owned implementation wherever the browser can support it, TypeScript for code that needs JavaScript runtime semantics, and Gecko as its web and extension platform. The first milestone is a reproducible desktop baseline. The first implementation milestone is one replaceable module with an unchanged public contract and measured whole-browser behavior.
 
+## Resume checkpoint · 2026-12-29
+
+Worker creation and permission updates now use the same document storage policy. The worker fixture checks retained and freshly opened IndexedDB and Cache Storage handles in a dedicated worker and its nested worker before cookie grant removal, after removal and after reapproval. A first-party provider worker uses the same storage names with a different marker. The same-tab FedCM fixture replaces the requesting document and starts a fresh request after the old grant disappears. These fixtures await execution.
+
+Resume on branch `Flaricle` in the local working tree. The storage and desktop milestones are recorded below. The planned source migration and the Linux startup pilot have reached local validation. See the [rewrite queue](#rewrite-queue) for validation workloads.
+
+**Desktop page prompts.** Flaricle selects explicit rejection or essential-only controls on recognized cookie banners and dismisses recognized subscription overlays using the page’s own close action when available. For recognized paywall overlays without that control it closes a native dialog or removes the overlay element. Both behaviors default on for desktop HTTP and HTTPS pages, including frames. Their independent preferences are `browser.flaricle.pagePrompts.rejectOptionalCookies` and `browser.flaricle.pagePrompts.dismissSubscriptions`. Unrecognized gates can still appear. The browser can display only the content the publisher delivers. The browser fixture covers an essential-only choice, an ambiguous cookie prompt, an unrelated dialog, and a dynamically opened subscription dialog. Runtime validation is pending.
+
+**Implemented in source.** New embedded storage grants are session-only and capped at ten minutes. Repeat approvals preserve the earlier deadline. The parent timer handles expiry, matching frames propagate the change to dedicated and nested workers, and closing the last requesting-site tab removes the site's timed grants. Profile loading discards older time-limited approvals. The [site isolation section](#default-site-isolation) records the intended behavior.
+
+**FedCM lifecycle implemented in source.** For a top-level relying party, the storage permission check records the active FedCM request ID when the embedded origin matches the selected provider. The parent rechecks the requesting frame, top document, principal and attempt when the approval arrives. A newly created grant carries that attempt ID in memory. Credential completion, abort, requesting actor destruction and discard of the registered continuation popup remove records still owned by that attempt. The popup registry uses the individual browser ID and provider principal.
+
+**Popup and container milestone.** The child checks the original request generation before opening a continuation. Cancellation carries the same generation, and the parent verifies that the popup belongs to a current request before accepting its result. Replacing the requesting window global releases its grants. Desktop enables `permissions.isolateBy.userContext` on every release channel. This also isolates other permissions governed by that preference.
+
+**Cross-tab sign-in.** The new browser fixture exercises simultaneous approvals in two containers, closure of an unrelated provider popup, result delivery, abort, and late approval after a retry. A receiving tab can start FedCM before the launching tab closes. If the document that called `credentials.get()` closes, a surviving tab starts a fresh request. For ordinary redirects, the fixture uses a first-party callback to notify the surviving tab without embedded storage access. The relying site interprets that callback. The browser has no general success signal from a redirect alone.
+
+**Local storage and document transitions.** A localStorage handle created under an explicit grant with the document’s regular principal records the window’s grant generation. Revocation advances the generation. Subsequent operations check it, and the window getter replaces expired handles. Parent-side removal notifications now traverse the requesting site’s retained window contexts, including older document actors that can still receive messages, and match the embedded provider in each document tree.
+
+**IndexedDB and Cache Storage.** Windows and dedicated workers now associate handles opened with an explicit unpartitioned grant with that grant. Revocation closes associated databases, requests transaction aborts, and prevents further operations through retained factories, cache storage objects and caches. A later grant creates a separate set of handles. The unpartitioned window fixture opens IndexedDB and Cache Storage in a provider frame with a regular storage principal and a timed site grant. It checks that old handles fail after revocation and after same-deadline reapproval, and that a new frame can read the original markers. The native grant fixture checks deadline expiry and replacement of the shared reader. Both fixtures await execution.
+
+**Navigation and expiry.** Parent channel decisions carry the timed permission’s absolute deadline through LoadInfo IPC and forwarded updates. Both document initialization paths check it. Window contexts, dedicated workers and grant-bound storage handles retain it, and thaw checks it before resuming timers and workers. The sign-in browser fixture now includes active, expired and allow-listed channel snapshots at frame creation. Build and runtime results are pending.
+
+**Cancellation before navigation handoff.** A timed subdocument load now captures the permission record’s in-memory generation. Before sending the document channel to its destination, the parent checks the top site, provider, deadline and generation against the live permission. Removing and re-adding the same approval with the same deadline gives it a new generation. The browser fixture includes removal and same-deadline replacement during response processing.
+
+**Navigation handoff.** Resume on the local `Flaricle` branch with the current working tree, including untracked source and fixture files. The latest source changes carry a read-only shared revocation flag with timed document grants through both same-process and cross-process navigation handoffs. The permission manager owns the writable mapping and invalidates it on removal, change and bulk clear. Receiving documents, window contexts, inherited worker state and grant-bound storage handles consult the flag. The new native fixture covers revocation between cloning and mapping the handle, same-deadline replacement is covered in the browser handoff fixture, and a browser history fixture exercises restoration after revocation. All are unexecuted.
+
+**History restoration and worker principal selection.** The history fixture now sets a first-party cookie at the provider in the same container as the relying site. It restores the embedded document twice, records cookie visibility on each persisted pageshow, and removes the grant between the two restores. It checks the provider still has its original cookie and, when remote subframes are enabled, checks that the frame and its embedder have different process IDs. Worker effective-principal selection now checks both the deadline and the shared revocation flag for principal objects and serialized principal information. Main-thread callers synchronize with worker permission updates.
+
+**Existing profiles.** A permission-manager fixture seeds a legacy profile with timed site and frame approvals, a session approval, a denial and an unrelated persistent cookie permission. It reloads before migration, enables the desktop grant limit, then reloads with the limit disabled to check that discarded approvals stay removed. Runtime verification is pending.
+
+**In-flight IndexedDB work.** The child checks the database grant before dispatching a pending successful transaction result, delivering an opened database, and sending explicit or automatic commits. The unpartitioned window fixture now holds a write transaction open across permission removal, checks its abort event and reads the original value after reapproval. Commits already sent to the backend fall outside the child-side check. Runtime validation remains deferred.
+
+### Storage commit and revocation milestone
+
+The parent now gives live approvals and navigations a shared, revocable generation. It records each active generation's deadline in memory and removes it on revocation. A reused deadline receives a different generation after removal. Approval propagation follows a successful permission write and checks the requesting window again. A discarded requester receives a negative result.
+
+The parent checks the generation on IndexedDB open, on deletion after connections close, and at the commit of readwrite and versionchange transactions. Cache Storage checks it after copying response bodies and immediately before committing inserts, replacements, entry deletions, cache creation and cache deletion. Cancellation uses the existing rollback and body cleanup paths. Generation zero skips this extra check for operations independent of a timed grant. The check never grants access. A revocation that arrives after the final check cannot undo a commit or file deletion already in progress.
+
+The native fixtures cover expiry, repeated removal, replacement, writer destruction and delayed receipt of a read-only handle. The browser fixture blocks database deletion on an open connection and keeps a response body open until after reapproval. It checks that both operations fail and that fresh handles can read the original records. Execution is pending.
+
+### Desktop source milestone
+
+1. Lock desktop submission, study, sponsorship and experiment defaults.
+2. Remove desktop attribution reads and secondary startup reporting.
+3. Disable browser crash uploads and the external crash client while retaining local crash handling.
+4. Remove Windows installer and stub reporting.
+5. Offer independent Bitwarden and AdGuard listing choices on first launch. Both start unchecked. Skip proceeds without opening a listing.
+6. Add the Flaricle Linux branding, icons, desktop entry and separate profile.
+7. Prepare a shared Arch package recipe and archive verification for both processor targets.
+8. Add a TypeScript login offer and connect both trust panel layouts and the identity panel.
+9. Cover cookie replacement, ambiguity, sign-out, private windows, containers, restart and clearing in the fixture sources.
+10. Reconcile the local inventory with the Gecko integration points and record the remaining platform boundaries.
+
+### Source migration checkpoint · 2026-12-29
+
+The Linux restore trace attributed 48 of 446 parent main-thread samples to waiting for video-device helpers. It showed no measurable parser cost. The GTK pilot keeps hardware probes out of the browser process and groups up to eight devices per helper. Each framed result is parsed separately. Failed batches retry devices individually. `MOZ_FLARICLE_V4L2_MODE=single` selects the previous launch and wait policy with the native parser. `native` uses grouped probes with the native parser. The default and `rust` use grouped probes with the Rust parser. Compare all three before attributing any improvement to a language change.
+
+The browser fixture now also covers a two-step cookie preferences dialog and a misleading accept button. Refresh the seven privileged TypeScript snapshots with `python3 browser/tools/emit-typescript.py` and the authored module paths. The New Tab content bundle has its own webpack pipeline.
+
+**Pick up here.** Local builds and tests started after the planned source pass. Use `MOZCONFIG=$PWD/browser/installer/linux/app/arch/mozconfig` and `RUSTUP_TOOLCHAIN=1.100.1`. Initial configuration, test ordering and worker header issues surfaced during the clean ARM64 build. Complete compilation and type checking, then run the functional, packaging and performance checks below. Keep validation local. No release or performance conclusion has been drawn.
+
 ## What counts as migration
 
 At fork point `75dd3802a34c`, Git tracks 164,142 files ending in `.js`, `.mjs`, `.cjs`, or `.jsx`. Of those, 70,690 are under `js/` and 64,308 under `testing/`. The tree also tracks 16,109 Rust files. These are filename counts. They include imported programs, generated sources, and tests whose input is JavaScript syntax. Use production behavior and ownership to define the backlog.
@@ -16,6 +77,164 @@ At fork point `75dd3802a34c`, Git tracks 164,142 files ending in `.js`, `.mjs`, 
 | Web content, installed add-ons, conformance inputs, and engine syntax tests | Execute JavaScript as supplied. Preserve original fixture bytes when syntax or source positions are under test | Unmodified programs pass on the fork. Newly authored test drivers can use TS |
 
 Build an inventory by shipped package and module. Record ownership, language, reverse dependencies, process and thread, public interface, upstream churn, relevant suites, and baseline profile. Give every candidate a disposition, including a reason and a condition for reconsidering deferred ports. Count migrated modules and the remaining eligible production code separately from vendored code and fixtures.
+
+### Working-tree inventory
+
+The desktop checkpoint on `b16420981be0` accounts for **498,892 paths** in the working tree. The fork point `75dd3802a34c` has 498,007 paths, of which 497,524 are unchanged, 318 modified and 165 deleted. The working tree adds 1,050 paths, including uncommitted files. Ignored build products are excluded.
+
+**186 fork-touched production sources use a target language**, comprising 163 TypeScript and 23 Rust files. The review list covers 142 paths in 29 manifest groups, including 14 deletion-only changes. The 26 JavaScript files, 68 C-family implementations and 48 headers include the following integration points. Revisit each when Gecko changes the corresponding interface or when new fork-owned computation can be separated from the adapter.
+
+| Area | Disposition |
+| --- | --- |
+| Browser startup, attribution, onboarding, base content and modules | Keep Gecko registration, declarative screen definitions, default initialization and panel event wiring. The login decision lives in TypeScript. |
+| Session restore | Retain the shutdown, backup and observer contracts. Load the two TypeScript helpers at the established module URLs. |
+| New Tab | Keep module forwarding, feed cache access, defaults and upstream comments. Use TypeScript for actions, rotation and content. |
+| Telemetry and crash reporting | Keep disabled transports and local crash handling at Gecko entry points. |
+| Browser persistence and downloads | Keep the Windows zone metadata operation and its callers together. |
+| HTTP and networking base | Rust handles parsing and data transforms. Keep channel ownership, stream adapters, Gecko URLs and permission generation dispatch with their native APIs. |
+| DOM, docshell, IPC, permissions, anti-tracking and credential management | Keep principal, actor, document and worker lifetime checks, grant notifications and transactional storage checks beside the relevant Gecko objects. |
+
+A further 25,863 inherited paths match the production language filters. The mutually exclusive remaining groups cover 1,094 inherited Rust or TypeScript files, 380,166 tests and fixtures, 67,074 imports and vendor metadata files, 272 generated or declaration files, 4,237 tooling, configuration and documentation files and 19,858 other paths. These are file counts. Directory filters cannot establish ownership or runtime eligibility by themselves.
+
+The earlier Linux ARM64 package contains 4,641 JavaScript entries including 1,670 standalone `.sys.mjs` entries. Its staging and install records still map 4,296 entries to working-tree sources. The other 345 have recorded archive paths. The earlier Clang database names 18,647 distinct current checkout sources across 19,662 commands. Refresh both mappings against the new build before release.
+
+#### Standalone actor source milestone
+
+`browser/actors/FlaricleDarkPageChild.sys.ts` now supplies the dark-page actor. The build rule emits `FlaricleDarkPageChild.sys.mjs` into the object directory and installs it under `resource:///actors/`. The Node-enabled generator uses the vendored Babel TypeScript transform and embeds a source map. A Node-free build can use the previous runtime snapshot while its recorded TypeScript source digest matches. When updating the actor, refresh that snapshot from the Node-enabled object directory. Type checking, incremental regeneration, packaged import, debugger mapping and browser behavior remain pending the end-of-migration validation pass.
+
+#### New Tab navigation source milestone
+
+The fork-point inventory identified 16 New Tab scripts with surviving additions. Reviewing the added lines gives the following worklist.
+
+| Area | Files | Disposition |
+| --- | ---: | --- |
+| Topic links | 2 | `SafeAnchor` and `TopicsWidget` now use TSX. The anchor keeps the existing URL check, click modifiers, referrer, sponsored flag and optional callback. |
+| Topic widget caller | 1 | `CardGrid` resolves the TSX widget through the same extensionless import convention used by other component callers. |
+| Card visibility | 5 | `ImpressionStats` owns visibility and dispatch. `AdBanner` and `DSCard` supply IDs, `Actions` names the story-seen action, and `DiscoveryStreamFeed` consumes it. Review this path together. |
+| Screenshot loading | 1 | `Card` still owns the async check that prevents a stale screenshot from updating component state. |
+| Tile and menu actions | 2 | `TopSite` constructs the navigation payload and uses the screenshot helper. `link-menu-options` builds menu actions and handles dispatch and toast behavior. |
+| Notification helper callers | 3 | `TopSiteWebNotification`, `CardWebNotifications` and `TopSitesHoverCard` use the existing TypeScript helpers. Their fork additions wire imports. |
+| Other import changes | 2 | `CustomizeMenu` uses the TypeScript theme helper. `TopSites` adjusts its action and favicon imports. |
+
+Webpack and Jest now resolve and transform TSX. The New Tab source hash and TypeScript project include that extension. Execution of the existing anchor and topic-widget cases, type checking and inspection of a rebuilt bundle remain deferred.
+
+#### New Tab source migration, ten-item checkpoint
+
+| Work item | Migrated source |
+| --- | --- |
+| 1. Card visibility | `ImpressionStats.tsx` types the story and flight IDs, observer dependencies and last-seen record used to suppress duplicate impressions. |
+| 2. Sponsored banners | `AdBanner.tsx` and `AdBannerContextMenu.tsx` share the banner data contract across rendering, impression reporting and menu commands. |
+| 3. Highlight cards | `Card.tsx` uses the screenshot helper’s local and remote image types for loading, replacing and releasing previews. |
+| 4. Site notifications | `TopSiteWebNotification.tsx` and `CardWebNotifications.tsx` cover badge counts, notification ordering, activation and dismissal. |
+| 5. Hover-card selection | The shell, ordered variant registry and sponsored placeholder use TypeScript. The registry still gives the sponsored variant first choice. |
+| 6. Tile activation | `TopSite.jsx` dispatches the action from `top-site-click.ts` for both ordinary URLs and search shortcuts. |
+| 7. Window commands | `link-menu-options.mjs` uses the typed normal and private window factories in `window-menu-options.ts`. |
+| 8. Menu presentation and lifecycle | `PanelListItems.tsx` and `panel-list-utils.ts` cover menu rendering, open and close handlers, and listener cleanup. |
+| 9. Customization panel | `theme-picker-shown.ts` owns lazy element loading and picker visibility. `customize-panel-telemetry.ts` handles panel and subpanel transitions. |
+| 10. Top Sites section | `TopSites.tsx` covers icon selection, grouped and ungrouped list selection, and edit and search-shortcut dialog wiring. |
+
+This checkpoint covers authored source. Build, type and runtime validation are deferred until the migration is complete. The inventory above records the earlier baseline. The Discovery Stream feed and action definitions, remaining tile and menu code, and native and session-restore work remain open.
+
+#### Top Sites interaction migration, ten-item checkpoint
+
+Eleven existing modules in the Top Sites directory now use TS or TSX. The tile and grid components share one source file. The edit form spans two. Three drag-hook test files now resolve their hooks by extensionless imports.
+
+| Work item | Source and behavior covered |
+| --- | --- |
+| 1. Reordering tiles | `useTopSitesDnD` computes previews around fixed tiles, dispatches a reorder and releases the preview when updated rows arrive. |
+| 2. Dropping the first pin | `useZeroPinDrop` locates the first pinnable slot after sponsored tiles and handles the drop there. |
+| 3. Appending a pin | `useAppendPinDrop` places the drop target after the pinned group and hands the drop to the reorder hook. |
+| 4. Measuring the pinned area | `PinnedAreaOverlay` groups tile rectangles by rendered row and positions the drop boxes relative to the list. |
+| 5. Classic list | `TopSiteListContainer` sizes the grid, places the add button and persists classic reorder actions. |
+| 6. Grouped list | `GroupedTopSiteListContainer` keeps the active hook in charge when the pinned set changes during a drag. |
+| 7. Search shortcuts | `SearchShortcutsForm` builds the pin and unpin lists from the selected engines. |
+| 8. Add and edit shortcuts | `TopSiteForm` and `TopSiteFormInput` cover URL validation, screenshot previews, saving and input focus. |
+| 9. Tile interactions | `TopSite` and `TopSiteLink` cover link activation, menu toggling, tile artwork, and native drag images. |
+| 10. Grid navigation | `_TopSiteList` covers roving keyboard focus, RTL arrow navigation, responsive add-button placement and list-level drop handling. |
+
+The next New Tab work includes the shared link-menu registry and the Discovery Stream action and feed consumers. Compilation, tests and browser interaction checks remain deferred.
+
+#### Discovery Stream menus and feed presentation, ten-item checkpoint
+
+| Work item | Migrated source and behavior |
+| --- | --- |
+| 1. Shared link actions | `link-menu-options.ts` constructs menu entries and dispatches actions with mouse modifiers and optional toast notifications. |
+| 2. Story menus | `DSLinkMenu.tsx` selects organic and sponsored actions and forwards card metadata. |
+| 3. Section menus | `SectionContextMenu.tsx` handles unfollow, block and learn-more entries. |
+| 4. Confirmation | `ConfirmDialog.tsx` consumes dialog data and dispatches confirmed actions in order. |
+| 5. Reporting | `ReportContent.tsx` handles submissions for ads and organic stories. |
+| 6. Story images | `DSImage.tsx` handles responsive sizes, idle transitions and image fallbacks. |
+| 7. Story footers | `DSContextFooter.tsx` renders status messages, sponsor labels and CTA variants. |
+| 8. Empty feeds | `DSEmptyState.tsx` dispatches retries and tracks the waiting indicator. |
+| 9. Highlights | `Highlights.tsx` selects the enabled Highlights feed section. |
+| 10. Card grid | `CardGrid.tsx` places recommendations, widgets and banners and handles keyboard navigation. |
+
+The next source batch can follow the grid into `DSCard`, `CardSections`, and the Discovery Stream feed and action producers. Builds, type checks and runtime tests are deferred.
+
+#### Discovery Stream recommendations and impressions, ten-item checkpoint
+
+| Work item | Source migration |
+| --- | --- |
+| 1. Recommendation data | The grid, sections and carousel import the shared feed record from `recommendation-types.ts`. |
+| 2. Story cards | `DSCard.tsx` consumes the recommendation, layout and startup-cache data for each card. |
+| 3. Card sections | `CardSections.tsx` maps responsive tiles to cards and carousels and computes orphan tiles and focus positions. |
+| 4. Carousel navigation | `CardCarousel.tsx` forwards the active-slide state and dispatches navigation and rotation actions. |
+| 5. Following sections | `SectionFollowButton.tsx` connects hover and focus state to the follow and unfollow callbacks. |
+| 6. Section headings | `SectionTitle.tsx` consumes the feed header title and optional subtitle. |
+| 7. Story impressions | The feed records the first view and broadcasts the new history after writing the cache. |
+| 8. Sponsored impressions | Each flight impression appends its timestamp to that flight’s history. |
+| 9. Frequency caps | The feed applies lifetime and rolling-period caps across impressions of the same flight. |
+| 10. Expiry | Cached story impressions expire at seven days. Cleanup writes and broadcasts only when entries are removed. |
+
+The four impression operations share `src/DiscoveryStreamImpressions.sys.ts`. The built-in browser and standalone New Tab XPI manifests reference the emitted module. Source-based Jest resolves the TypeScript implementation. At this checkpoint, 19 JSX files and 2 MJS files remain under `DiscoveryStreamComponents`. Builds, type checks and runtime validation remain deferred.
+
+### New Tab topic navigation and personalization
+
+Ten more modules moved to TypeScript. Within `DiscoveryStreamComponents`, `TopicNavigation` and `useOverflowSplit` handle the topic row and its overflow menu. `InterestPicker` and `TopicSelection` cover following interests and editing topic preferences. `PersonalizedCard`, `Navigation`, `PrivacyLink` and `PromoCard` cover personalized content and its links. The two shared components are `ModalOverlay`, which handles dialog dismissal, and `MessageWrapper`, which passes message actions to its child.
+
+At this checkpoint, 11 JSX files and 2 MJS files remain under `DiscoveryStreamComponents`. The next group is `FeatureHighlight`, which contains 10 of those JSX files and both MJS files. Builds, type checks and runtime tests remain deferred until the full migration is complete.
+
+### Discovery Stream components complete
+
+The last 13 modules moved to TypeScript: the 10 feature-highlight React components, the highlight registry and slot definitions, and `HorizontalRule`. The widgets row and Jest imports now resolve the migrated registry and slots. The alternate follow-section callout now receives the message data its renderer reads.
+
+The directory contains 35 TSX and 5 TS files, with zero JSX or MJS files remaining. Across New Tab’s broader `content-src` tree, 73 JSX and 9 MJS files remain. The largest remaining component group is `Widgets`, with 41 of those files. Builds, type checks and runtime tests are deferred.
+
+### Shared widget cards, menus and hooks
+
+Fourteen shared widget files moved to TypeScript. Eleven TSX components cover the two card hosts, move and size submenus, menu button, footer and partner link, About dialog, loading and error states, and celebrations. Three TS hooks handle framed-widget messages, count-up animations and the celebration lifecycle. The framed-message handler now checks that a message type is an own entry in the validator table before dispatching it.
+
+The `Widgets` directory has 25 JSX and 2 MJS files left. Eighteen belong to individual widgets (seven clock files, two weather files and nine single-file widgets). The other nine handle shared integration. Across New Tab’s `content-src`, 59 JSX and 9 MJS files remain. Builds, type checks and runtime tests remain deferred.
+
+### Individual widgets complete
+
+All 18 individual-widget files moved to TypeScript: seven clock modules, two weather modules and the nine individual components for Crossword, Focus Timer, Horoscopes, Lists, Picture of the Day, Privacy, Recent Searches, Solitaire and Travel. The components share a widget props declaration. Clock search and saved zones have explicit types, and framed widgets consume the validated message types from their shared hook. Clock imports and Jest mock paths now resolve the migrated modules.
+
+Nine JSX files remain in `Widgets`, all at the directory root. Across New Tab’s `content-src`, 43 JSX and 7 MJS files remain. Builds, type checks and runtime tests remain deferred.
+
+### Widget integration complete
+
+The final nine modules in `components/Widgets` now use TypeScript, including the row, sidebar, placement, drag reordering and telemetry. The tenth module is `ErrorBoundary`, which both widget surfaces use to contain rendering failures. The source inventory under New Tab’s `content-src` now has 33 JSX and 7 MJS files remaining. Build, type and runtime validation remain deferred.
+
+### Customize Menu and notification toasts complete
+
+Five Customize Menu components, Nova’s widget management panel and label hook, and three notification toasts now use TypeScript. The widget label hook’s production and Jest imports use the extensionless path. New Tab’s `content-src` has 23 JSX and 7 MJS files remaining, down from 40 to 30. Builds, type checks and runtime tests remain deferred.
+
+#### New Tab content source migration complete
+
+The final 30 modules moved in three groups of ten. The first covered shared UI, notifications and contexts. The second covered the two Webpack entry points, store setup, performance measurement, reorder hooks and card types. The third covered feed layout, shared utilities, and the components that render the page, sections, spaces, wallpapers and external content.
+
+The authored `browser/extensions/newtab/content-src` tree now contains 112 TSX modules, 44 TS modules and two TypeScript declaration files. Both entry points retain their existing bundle filenames. Type checking, builds and runtime tests are deferred. Sources outside this directory, including privileged feed modules, are tracked separately.
+
+Regenerate the path census, manifest-directory totals, fork review list and two package/configuration inventories from the repository root using existing local artifacts:
+
+```sh
+python tools/flaricle_migration_inventory.py --base 75dd3802a34c \
+  --output artifacts/migration-inventory \
+  --package artifacts/chunk-recode-package/firefox \
+  --install-manifest obj-aarch64-unknown-linux-gnu/faster/unified_install_dist_bin \
+  --compile-commands obj-aarch64-unknown-linux-gnu/clangd/compile_commands.json
+```
 
 ## Keeping pace with Mozilla
 
@@ -182,21 +401,29 @@ Response serialization also writes the status line and eligible fields together.
 
 ### Overnight handoff for the 100-commit batch
 
-The batch starts immediately after `f664cb223412` on `Flaricle`. The last code commit is `de9d6e292d90`. Response-start dispatch, transfer-coding classification, unchunked reads, partial-transfer policy and response cache directives are wired into the live HTTP path. The generated Rust/C++ declarations were inspected. Compilation, runtime tests and paired performance measurements for this tip are pending. Earlier baseline results below refer to earlier builds.
+The batch starts immediately after `f664cb223412` on `Flaricle`. The last code commit is `de9d6e292d90`. Response-start dispatch, transfer-coding classification, unchunked reads, partial-transfer policy and response cache directives are wired into the live HTTP path. The generated Rust/C++ declarations were inspected at the checkpoint. The earlier baseline results below refer to earlier builds.
 
-Resume on `Flaricle` with `nsHttpChunkedDecoder::ParseChunkSize` and its caller `ParseChunkRemaining`. Map how the decoder handles split size lines, chunk extensions, strict proxy CRLF settings, overflow and trailers before porting the parser. Keep the buffer and trailer ownership boundary explicit. Remove the remaining chunk line-ending metric and update its dedicated telemetry test while retaining protocol behavior tests. Add Rust cases for the input boundaries as part of the port.
+The initial follow-up ported chunk-size parsing to Rust. The parser borrows the assembled size line, checks extension control bytes in strict mode and returns a checked 32-bit size. The line-ending metric has been removed. `test_chunked_framing_proxy.js` exercises direct and proxied responses, and the Rust unit cases cover the numeric and extension boundaries.
 
-At batch validation, rebuild the Linux ARM64 browser through Mach, run the `netwerk_helper` unit cases and the networking xpcshell coverage including `test_chunked_responses.js`, `test_cache-control_request.js`, `test_servers.js` and `test_http_traffic_metrics_removed.js`. Package the rebuilt binary before repeating the signed Bitwarden and AdGuard checks and paired browser workloads below. Verify the build revision for each result. The rewrite queue tracks work beyond networking.
+The Linux ARM64 package built from the working tree based on `b16420981be0` passed all 52 standalone `netwerk_helper` tests, 53 native HTTP tests and five xpcshell files (`test_chunked_responses.js`, `test_chunked_framing_proxy.js`, `test_cache-control_request.js`, `test_servers.js` and `test_http_traffic_metrics_removed.js`). Two response-start cases exercise native string mutations through the linked `TestHttpResponseHead` suite. `HttpFields.EditedResponseRetainsOriginal` caught a header override appearing in the original network-header block. The corrected visitor and serializer both exclude effective-only overrides.
+
+The fork and its upstream merge base `75dd3802a34c` were packaged on the same host. Each installed signed Bitwarden 2026.11.2 and AdGuard 5.6.4.15 from local XPIs and kept them active across restart. The upstream package also opened a disposable copy of the fork profile, retained a saved preference and loaded both signed extensions. These checks cover installation, activation and profile readability.
+
+Subsequent source changes move the streaming chunk decoder into Rust, including split-line assembly, line-length and CRLF enforcement, body compaction and the terminal boundary. Gecko owns the transaction buffer, scratch string and native trailer headers. A synchronous callback supplies each complete trailer to the existing Gecko header parser. The package and test results above predate this change. Further builds, tests and paired benchmarks are deferred until the migration is complete.
 
 ### Rewrite queue
 
 | Area | Current boundary | Next deliverable |
 | --- | --- | --- |
 | URL host parsing | Numeric suffix classification and complete IPv4 normalization run in Rust. | Replay URL tests and normalization benchmarks when integrating upstream changes. |
-| Startup and session restore | Local headless Talos restore baseline recorded below. | Use the startup trace to identify main-thread work before choosing a port, then run paired comparisons with upstream. |
-| Privileged UI scripts | New Tab bundles its theme-picker visibility, notification matching, notification icon, anchor URL and screenshot helpers from TypeScript. | Profile screenshot-heavy New Tab loads. Standalone privileged module emission still needs its own packaging pilot. |
-| Site storage and sign-in | Policy documented and an embedded-provider partition baseline exists. | Extend tests to login completion and restart before integrating a short-lived grant. Check extension cookie access in the same scenarios. |
+| Startup and session restore | StartupPerformance and TabGroupIntegrity have TypeScript sources and retain their existing module URLs. The recorded 84-tab restore had zero eager restores. | Record a populated eager restore and compare against upstream on the same host. |
+| Privileged UI scripts | New Tab content and routed actions use TypeScript. DiscoveryStreamFeed delegates recommendation rotation to the typed impressions module. | Verify the built-in and standalone packages, source-based Jest resolution and screenshot-heavy loads. |
+| Site storage and sign-in | Browser test sources cover cookie, localStorage, IndexedDB and Cache Storage partitioning from pages and dedicated workers, extension cookie lookups and a top-level provider redirect. | The desktop Marionette restart fixture covers persistent first-party cookies and one-site logout. The partition fixture also revisits the same embedded origin in an ordinary tab, a private window and a user container. New desktop permission records have a ten-minute session limit. Live-frame revocation and existing-profile migration fixtures await execution. |
 | Media and memory | Local VP9 playback and tab-memory baselines recorded below. | Compare playback and retained memory with upstream on the same host before choosing a queue, buffer or cache to change. |
+
+The New Tab support inventory contains 66 library modules and five common modules. Compared with fork point `75dd3802a34c`, 63 matched, six differed only in comments, and two had executable changes. The two were `Actions.mjs` and `DiscoveryStreamFeed.sys.mjs`. The common actions entry point forwards to the typed implementation, which defines 263 action names.
+
+In the first 724 ms of the parent main-thread restore profile, 48 of 446 samples included `GfxInfo::V4L2ProbeDevice`, 45 included SessionStore, and none included TabGroupIntegrity. All 48 probe samples passed through `ManageChildProcess` on build 20261227180314. Of these, 40 were in `poll`, five in `usleep` and three in `g_io_channel_read_to_end`. The trace gives no measurable parsing cost. The fallback restore workload cannot establish an eager-tab scheduling bottleneck. Paired restore, playback and memory measurements remain pending.
 
 ## Module boundaries
 
@@ -222,7 +449,7 @@ Retain all inherited GitHub Actions workflows and Taskcluster definitions when i
 
 ### Pacman release packages
 
-Ship the desktop browser as `flaricle` for both `aarch64` (ARM64) and `x86_64` (x64). After the foundation rewrite, package the matching Mach build for each architecture with a shared PKGBUILD. Produce a separate signed `.pkg.tar.zst` for each target. Give Flaricle its own launcher, installation directory and desktop entry so it can coexist with Firefox. Before publishing, install and upgrade each package in a clean matching Arch environment, launch the installed browser, and check profile preservation and package removal. The existing Linux ARM64 Mach archive precedes this packaging work.
+Ship the desktop browser as `flaricle` for both `aarch64` (ARM64) and `x86_64` (x64). After the foundation rewrite, package the matching Mach build for each architecture with a shared PKGBUILD. Produce a separate signed `.pkg.tar.zst` for each target. Give Flaricle its own launcher, installation directory and desktop entry so it can coexist with Firefox. Before publishing, install and upgrade each package in a clean matching Arch environment, launch the installed browser, and check profile preservation and package removal. The packaging files are in `browser/installer/linux/app/arch/`. Export `MOZCONFIG="$PWD/browser/installer/linux/app/arch/mozconfig"`, then run `./mach build` and `./mach package`. Run `python3 browser/installer/linux/app/arch/package.py obj-flaricle-arch/dist/firefox-*.tar.xz OUTPUT --key FINGERPRINT` with a fresh output directory and the authorized release key. Use `--unsigned` only for local inspection. The package installs `/usr/bin/flaricle` and `/usr/lib/flaricle`, keeps the compatible Firefox application ID and uses a separate `.flaricle` profile root.
 
 ## Default site isolation
 
@@ -230,13 +457,19 @@ Use the scheme and registrable domain as the site boundary within each Firefox u
 
 Start with a browser test using controlled sites A and B that each embed C. Set distinct cookies and storage markers for C under A, under B and on a direct visit to C. Check both the request cookies received by the fixture server and values available to scripts. Cover localStorage, IndexedDB, workers and cache storage, then repeat the supported tests across private windows and user containers. Verify Firefox add-ons that legitimately use cookie permissions and partition keys. [WebExtensions cookie partitions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies)
 
+Desktop defaults disable automatic grants from the opener heuristic, navigation heuristic, visit history and prior FedCM silent identity permission. New records issued by the shared storage-access grant writer use a session-only expiration capped at ten minutes. Repeated writes for an active session grant preserve the earlier deadline. The private-mode lookup accepts a timed session record until its deadline. A parent-process timer checks the grant at its deadline and removes expired records through the permission manager. Notifications target the provider in current documents under the matching requesting site and permission attributes. Affected windows update their dedicated workers, including nested workers. Closing the last requesting-site tab removes timed grants for that site. Profile loading drops earlier time-limited storage-access approvals when the desktop limit is enabled. These paths await runtime validation, including suspended documents, already-open storage handles, and process changes during revocation. Top-level FedCM requests now bind new approvals to the selected provider and revoke them when the request settles, is aborted, loses its actor, or loses its continuation popup. The resume checkpoint lists remaining integration coverage and cross-tab work.
+
 For redirect-based sign-in, the provider uses its own first-party session and returns a login result to the requesting site. Both cookie jars stay isolated throughout. A redirect alone grants zero additional storage access. End any temporary permission when the browser delivers the result, even if both tabs remain open and the requesting site is still creating its session. Revocation leaves each site's first-party sign-in cookies in its own container. In ordinary browsing, verify across a full browser restart that both sites retain their unexpired persistent sign-in cookies and that the embedded access grant has expired. For a login that relies on session cookies, offer “Remember this login in this container” as an explicit opt-in in ordinary browsing. Show the offer only when Flaricle can reliably identify the session cookies needed for that login. When their purpose is ambiguous, omit the offer and preserve normal cookie lifetimes. Test a site with indistinguishable login and cart session cookies: the offer stays hidden and neither cookie gains persistence. Scope the choice to the selected site and user container. For a federated login, the requesting site and identity provider each require their own opt-in to remember session cookies. Test a clean restart after opting in only on the requesting site: its remembered login survives, while the provider's session cookie follows its ordinary lifetime. Private browsing and other containers retain their own lifetimes. Honor cookie deletion, sign-out, clearing site data, and server-side invalidation. Test restart with and without opt-in, and verify that a cleared or signed-out login stays cleared after another restart.
+
+The desktop login offer uses a local JSON mapping in `browser.flaricle.loginCookies`, for example `{"https://example.com":"__Host-session"}`. It ships empty. Only configure a cookie verified to represent the login. The offer checks the active HTTPS document and the exact unpartitioned secure HttpOnly host session cookie again on activation. Persistence is limited to seven days or the earlier cookie deadline. The site can invalidate the login at any time.
 
 Ordinary user-initiated redirect sign-in proceeds without an extra Flaricle prompt. When an embedded provider needs access to its own sign-in cookies, show a browser prompt naming the requesting site and provider. Approval covers one attempt across tabs in the requesting site's container for that specific provider. Work, Personal, and private browsing each retain their own boundary. A second provider must obtain its own approval for embedded access, including when the first provider redirects to it. Keep the grant in memory and give it a hard ten-minute lifetime from approval. An active attempt can continue in another tab in the same site container after the initiating tab closes. Delivering the result, cancelling the attempt, closing its provider popup, or closing the last requesting-site tab revokes access across the container immediately. Opening another tab preserves the original deadline. After expiry the user can start a new attempt.
 
 If the browser cannot reliably identify result delivery, use a provider-supported popup or full-page flow. If neither is available, explain the limitation and keep storage partitioned. Test continuing in a second tab after closing the first, revocation when the last requesting-site tab closes, completion with both tabs still open, delayed session creation, cancellation, prompt denial, expiry during verification, unrelated tabs, third-party redirects, and crash/session restore. Use a controllable clock to test access immediately before and at expiry. [Storage Access API](https://developer.mozilla.org/en-US/docs/Web/API/Storage_Access_API)
 
 ## Telemetry removal
+
+Storage access requests and grants no longer record prompt choices or classify the provider URL for grant counters. The daily service that enumerated permissions to report their remaining lifetime was removed. The browser test exercises grant paths with the heuristics explicitly enabled and checks that no grant counters or prompt decisions were recorded.
 
 Successful transactions no longer inspect the peer address to count IPv4 and IPv6 usage by HTTP version. The dual-stack and HTTP/2 server tests still exercise real requests.
 
@@ -255,7 +488,9 @@ Session-file reads retain ordered recovery and legacy fallback without reporting
 Session restore no longer collects the tab and window counts or eager-tab durations in `StartupPerformance`. The completion notification and local timestamp are available to Talos. Exercise both a populated session and a session with only closed windows using the Marionette test `test_restore_counts.py`. SessionStore also omits the startup outcome, the New Tab action and the Nimbus exposure for that action. Run the Marionette suites `test_session_outcome.py` and `test_new_tab_on_restore.py` when merging upstream restore changes.
 
 
-Flaricle removes browser telemetry from Mozilla and other providers. Desktop Firefox-on-Glean starts with ordinary collection disabled. Its Rust uploader discards every request, including queued deletion requests from older profiles. Legacy TelemetrySend disables scheduled, standalone and shutdown submissions. On upstream merges check the transport implementations and run the FOG preference, OHTTP, and Flaricle legacy transport tests. New Tab’s cached and uncached startup paths no longer measure the first visibility timestamp or send window dimensions with a session-start action. Top Sites no longer scans the visible tiles on mount and update to report icon types, pinned counts, or search shortcut counts. Direct tile clicks dispatch navigation or search actions without click or dwell reports. Rendering organic and sponsored tiles no longer installs impression observers or measures grid columns for reporting. Story and banner visibility no longer dispatches loaded-content or impression reports. Banner clicks dispatch only navigation. The Topics widget opens the selected destination without a view report, click report, or campaign query parameters. Direct story-card clicks send the navigation action without a dwell identifier, click report, or topic and layout metadata. Native middle-click and context-menu gestures on these cards no longer dispatch an open-intent report. The shared link menu dispatches the selected command and any user-facing toast. Opening a regular or private window from this menu carries only navigation data. History deletion and section blocking preserve the confirmation flow without recording the selection. Closing either Top Sites editor dispatches its local state action. The Windows uninstaller deletes legacy uninstall reports for its installation. The browser no longer creates them. Continue the inventory across crash submission, installer reporting, attribution, experiments, sponsored content, bundled SDKs, Android, and local metric stores. A desktop transport test covers only the paths it exercises.
+Desktop Firefox-on-Glean starts with ordinary collection disabled. Its Rust uploader discards every request, including queued deletion requests from older profiles. Legacy TelemetrySend disables scheduled, standalone and shutdown submissions. New submissions resolve without inspecting the report. Startup still scans the legacy pending list for cleanup, skips its age histogram and clears the three telemetry crash annotations without reading client identifiers. On upstream merges check the transport implementations and run the FOG preference, OHTTP, and Flaricle legacy transport tests. New Tab’s cached and uncached startup paths no longer measure the first visibility timestamp or send window dimensions with a session-start action. Top Sites no longer scans the visible tiles on mount and update to report icon types, pinned counts, or search shortcut counts. Direct tile clicks dispatch navigation or search actions without click or dwell reports. Rendering organic and sponsored tiles no longer installs impression observers or measures grid columns for reporting. Story and banner visibility no longer dispatches loaded-content or impression reports. Banner clicks dispatch only navigation. The Topics widget opens the selected destination without a view report, click report, or campaign query parameters. Direct story-card clicks send the navigation action without a dwell identifier, click report, or topic and layout metadata. Native middle-click and context-menu gestures on these cards no longer dispatch an open-intent report. The shared link menu dispatches the selected command and any user-facing toast. Opening a regular or private window from this menu carries only navigation data. History deletion and section blocking preserve the confirmation flow without recording the selection. Closing either Top Sites editor dispatches its local state action. The Windows uninstaller deletes legacy uninstall reports for its installation. The browser no longer creates them. Desktop submission locks also cover crash uploads. The Windows installers skip their reporting paths, desktop attribution returns an empty record and the browser locks study enrollment and sponsored defaults off. An existing profile can still contain local Glean data in `datareporting/glean`. Transport shutdown does not erase those files.
+
+Android remains a separate target. Fenix initializes Glean through `GleanHelper.kt`, Sentry through `Analytics.kt` and Adjust through `AdjustMetricsService.kt` and a manifest receiver. Focus uses `GleanMetricsService.kt` and `Components.kt`. Recheck each SDK and store before making privacy claims for an Android build.
 
 ## Default appearance
 
@@ -263,7 +498,7 @@ On the first desktop launch with this change, profiles without an explicit appea
 
 ## Firefox add-on compatibility
 
-Prioritize Bitwarden Password Manager and AdGuard AdBlocker during core migrations. On the Linux ARM64 fork, the publisher packages from AMO (Bitwarden 2026.11.2 and AdGuard 5.6.4.15) matched their published SHA-256 hashes, installed together into a fresh profile, and had active WebExtension policies and verified signatures before and after restart. Repeat with `python testing/extensions/flaricle_signed_addons.py /path/to/firefox bitwarden.xpi adguard.xpi` using a Python environment with the in-tree Marionette driver. Exercise Bitwarden unlock and origin-matched autofill with test credentials, and AdGuard blocking, exceptions, and rule persistence against local fixtures. Repeat on matching upstream. After the foundation ports, offer the two official listings independently during first launch, with an explicit skip and the normal permission prompt for each install. [Bitwarden listing](https://addons.mozilla.org/firefox/addon/bitwarden-password-manager/) · [AdGuard listing](https://addons.mozilla.org/firefox/addon/adguard-adblocker/)
+Prioritize Bitwarden Password Manager and AdGuard AdBlocker during core migrations. On the Linux ARM64 fork, the publisher packages from AMO (Bitwarden 2026.11.2 and AdGuard 5.6.4.15) matched their published SHA-256 hashes, installed together into a fresh profile, and had active WebExtension policies and verified signatures before and after restart. Repeat with `python testing/extensions/flaricle_signed_addons.py /path/to/firefox bitwarden.xpi adguard.xpi` using a Python environment with the in-tree Marionette driver. Exercise Bitwarden unlock and origin-matched autofill with test credentials, and AdGuard blocking, exceptions, and rule persistence against local fixtures. Repeat on matching upstream. The desktop welcome screen offers the two official listings independently on first launch. Opening a listing leaves installation and permissions to the user. [Bitwarden listing](https://addons.mozilla.org/firefox/addon/bitwarden-password-manager/) · [AdGuard listing](https://addons.mozilla.org/firefox/addon/adguard-adblocker/)
 
 Treat the matching upstream Firefox revision as the behavioral reference. Preserve WebExtensions API schemas, permissions, process isolation, identifiers, storage, background lifecycle, event ordering, and content-script worlds. Keep the Firefox-compatible runtime available to existing extensions. Validate extension-visible browser identity and version ranges when branding changes. Extension IDs affect update lookup and ownership of stored data. [Add-on identifiers](https://extensionworkshop.com/documentation/develop/extensions-and-the-add-on-id/)
 

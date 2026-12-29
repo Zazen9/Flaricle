@@ -112,7 +112,9 @@ class StorageAccessPermissionStatusSink final : public PermissionStatusSink {
 
       return wgc->SendGetStorageAccessPermission(false)->Then(
           GetMainThreadSerialEventTarget(), __func__,
-          [self = RefPtr(this)](uint32_t aAction) {
+          [self =
+               RefPtr(this)](const StorageAccessPermissionDecision& aDecision) {
+            uint32_t aAction = aDecision.action();
             // We never reveal PermissionState::Denied here
             return PermissionStatePromise::CreateAndResolve(
                 aAction == nsIPermissionManager::ALLOW_ACTION

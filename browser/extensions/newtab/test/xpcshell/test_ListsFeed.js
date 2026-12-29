@@ -12,6 +12,20 @@ ChromeUtils.defineESModuleGetters(this, {
 const PREF_LISTS_ENABLED = "widgets.lists.enabled";
 const PREF_SYSTEM_LISTS_ENABLED = "widgets.system.lists.enabled";
 
+add_task(function test_startup_metadata() {
+  const feed = new ListsFeed();
+  const actions = [];
+  feed.store = { dispatch: action => actions.push(action) };
+  for (const isStartup of [true, false]) {
+    feed.update({ lists: [] }, isStartup);
+    feed.updateSelected("first", isStartup);
+    Assert.equal(actions.length, 2);
+    for (const action of actions.splice(0)) {
+      Assert.equal(action.meta.isStartup, isStartup);
+    }
+  }
+});
+
 add_task(async function test_construction() {
   let feed = new ListsFeed();
 

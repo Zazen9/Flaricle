@@ -2,30 +2,34 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#include <algorithm>
+
 #include "AntiTrackingLog.h"
 #include "StorageAccessAPIHelper.h"
 #include "AntiTrackingUtils.h"
 #include "TemporaryAccessGrantObserver.h"
 
+#include "mozilla/BasePrincipal.h"
 #include "mozilla/BounceTrackingProtection.h"
-#include "mozilla/ClearOnShutdown.h"
 #include "mozilla/Components.h"
 #include "mozilla/ContentBlockingAllowList.h"
 #include "mozilla/ContentBlockingUserInteraction.h"
 #include "mozilla/dom/BindingDeclarations.h"
 #include "mozilla/dom/BrowsingContext.h"
 #include "mozilla/dom/BrowsingContextGroup.h"
+#include "mozilla/dom/CanonicalBrowsingContext.h"
 #include "mozilla/dom/ContentChild.h"
 #include "mozilla/dom/ContentParent.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/PermissionsPolicy.h"
 #include "mozilla/dom/WindowContext.h"
 #include "mozilla/dom/WindowGlobalParent.h"
+#include "mozilla/dom/WebIdentityParent.h"
 #include "mozilla/net/CookieJarSettings.h"
 #include "mozilla/PermissionManager.h"
+#include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/StaticPrefs_privacy.h"
-#include "mozilla/glean/AntitrackingMetrics.h"
 #include "mozIThirdPartyUtil.h"
 #include "nsContentUtils.h"
 #include "nsIClassifiedChannel.h"
@@ -34,9 +38,8 @@
 #include "nsIPermission.h"
 #include "nsIPrincipal.h"
 #include "nsIURI.h"
-#include "nsIURIClassifier.h"
-#include "nsIUrlClassifierFeature.h"
 #include "nsIOService.h"
+#include "nsNetUtil.h"
 #include "nsIWebProgressListener.h"
 #include "nsScriptSecurityManager.h"
 #include "StorageAccess.h"
@@ -66,26 +69,6 @@ bool GetTopLevelWindowId(BrowsingContext* aParentContext, uint32_t aBehavior,
           ? AntiTrackingUtils::GetTopLevelStorageAreaWindowId(aParentContext)
           : AntiTrackingUtils::GetTopLevelAntiTrackingWindowId(aParentContext);
   return aTopLevelInnerWindowId != 0;
-}
-
-// The list of feature names for trackers that have been annotated.
-static StaticAutoPtr<nsTArray<nsCString>> sUrlClassifierFeatureNamesForTrackers;
-
-const nsTArray<nsCString>& GetClassifierFeatureNamesForTrackers() {
-  if (!sUrlClassifierFeatureNamesForTrackers) {
-    sUrlClassifierFeatureNamesForTrackers = new nsTArray<nsCString>({
-        "emailtracking-protection"_ns,
-        "fingerprinting-annotation"_ns,
-        "socialtracking-annotation"_ns,
-        "tracking-annotation"_ns,
-    });
-
-    RunOnShutdown([] {
-      sUrlClassifierFeatureNamesForTrackers->Clear();
-      sUrlClassifierFeatureNamesForTrackers = nullptr;
-    });
-  }
-  return *sUrlClassifierFeatureNamesForTrackers;
 }
 
 // We hardcode this block reason since the first-party storage access
@@ -133,6 +116,70 @@ bool IsMissingRequiredUserInteraction(
 }
 
 }  // namespace
+
+void StorageAccessAPIHelper::OnTopLevelDiscard(
+    dom::CanonicalBrowsingContext* aContext) {
+  if (!StaticPrefs::privacy_restrict3rdpartystorage_session_grant_limit() ||
+      !TemporaryAccessGrantObserver::HasPendingGrants() ||
+      aContext->IsReplaced() || aContext->IsInBFCache()) {
+    return;
+  }
+
+  auto principalFor = [](dom::CanonicalBrowsingContext* aTab)
+      -> nsCOMPtr<nsIPrincipal> {
+    if (auto* window = aTab->GetCurrentWindowGlobal()) {
+      return window->DocumentPrincipal();
+    }
+    nsCOMPtr<nsIURI> uri = aTab->GetCurrentURI();
+    if (!uri || !net::SchemeIsHttpOrHttps(uri)) {
+      return nullptr;
+    }
+    return BasePrincipal::CreateContentPrincipal(uri, aTab->OriginAttributesRef());
+  };
+
+  nsCOMPtr<nsIPrincipal> principal = principalFor(aContext);
+  nsAutoCString closingSite;
+  if (!principal || NS_FAILED(principal->GetSiteOrigin(closingSite))) {
+    return;
+  }
+  AutoTArray<RefPtr<dom::BrowsingContextGroup>, 5> groups;
+  dom::BrowsingContextGroup::GetAllGroups(groups);
+  for (const auto& group : groups) {
+    for (const auto& top : group->Toplevels()) {
+      if (top == aContext || !top->IsTopContent() || top->IsInBFCache() ||
+          top->Canonical()->IsReplaced() || top->IsDiscarded()) {
+        continue;
+      }
+      nsCOMPtr<nsIPrincipal> other = principalFor(top->Canonical());
+      nsAutoCString site;
+      if (other && NS_SUCCEEDED(other->GetSiteOrigin(site)) &&
+          site.Equals(closingSite)) {
+        return;
+      }
+    }
+  }
+
+  RefPtr<PermissionManager> pm = PermissionManager::GetInstance();
+  nsTArray<RefPtr<nsIPermission>> permissions;
+  if (!pm || NS_FAILED(pm->GetAllForPrincipal(principal, permissions))) {
+    return;
+  }
+  for (const auto& permission : permissions) {
+    nsAutoCString type;
+    uint32_t expiry, capability;
+    int64_t deadline;
+    if (NS_SUCCEEDED(permission->GetType(type)) &&
+        (StringBeginsWith(type, "3rdPartyStorage^"_ns) ||
+         StringBeginsWith(type, "3rdPartyFrameStorage^"_ns)) &&
+        NS_SUCCEEDED(permission->GetCapability(&capability)) &&
+        capability == nsIPermissionManager::ALLOW_ACTION &&
+        NS_SUCCEEDED(permission->GetExpireType(&expiry)) &&
+        expiry == nsIPermissionManager::EXPIRE_SESSION &&
+        NS_SUCCEEDED(permission->GetExpireTime(&deadline)) && deadline) {
+      (void)pm->RemovePermission(permission);
+    }
+  }
+}
 
 /* static */ RefPtr<StorageAccessAPIHelper::StorageAccessPermissionGrantPromise>
 StorageAccessAPIHelper::AllowAccessForHelper(
@@ -474,71 +521,71 @@ StorageAccessAPIHelper::CompleteAllowAccessForOnParentProcess(
 
   RefPtr<dom::BrowsingContext> parentBC = aParentContext;
   auto storePermission = [parentBC, aTopLevelWindowId, trackingOrigin,
-                          trackingPrincipal, aCookieBehavior,
-                          aReason](StorageAccessPromptChoices aAllowMode)
+                          trackingPrincipal, aCookieBehavior, aReason,
+                          innerWindowId = parentBC->GetCurrentInnerWindowId()](
+                             StorageAccessPromptChoices aAllowMode)
       -> RefPtr<StorageAccessPermissionGrantPromise> {
-    if (parentBC->IsDiscarded()) {
+    if (parentBC->IsDiscarded() ||
+        parentBC->GetCurrentInnerWindowId() != innerWindowId) {
       return StorageAccessPermissionGrantPromise::CreateAndReject(false,
                                                                   __func__);
     }
-    // We don't have the window, send an IPC to the content process that
-    // owns the parent window.
-    dom::ContentParent* cp = parentBC->Canonical()->GetContentParent();
-    if (!cp) {
+    if (!parentBC->Canonical()->GetContentParent()) {
       return StorageAccessPermissionGrantPromise::CreateAndReject(false,
                                                                   __func__);
     }
-
-    (void)cp->SendOnAllowAccessFor(parentBC, trackingOrigin, aCookieBehavior,
-                                   aReason);
-
-    // We can directly report here if we can know the origin of the top.
-    ContentBlockingNotifier::ReportUnblockingToConsole(
-        parentBC, NS_ConvertUTF8toUTF16(trackingOrigin), aReason);
 
     LOG(("Saving the permission: trackingOrigin=%s", trackingOrigin.get()));
     bool frameOnly = StaticPrefs::dom_storage_access_frame_only() &&
                      aReason == ContentBlockingNotifier::eStorageAccessAPI;
 
-    uint64_t innerWindowId = parentBC->GetCurrentInnerWindowId();
-
     return SaveAccessForOriginOnParentProcess(aTopLevelWindowId, parentBC,
                                               trackingPrincipal, aAllowMode,
                                               frameOnly)
-        ->Then(GetCurrentSerialEventTarget(), __func__,
-               [aReason, trackingPrincipal, innerWindowId](
-                   ParentAccessGrantPromise::ResolveOrRejectValue&& aValue) {
-                 if (!aValue.IsResolve()) {
-                   return StorageAccessPermissionGrantPromise::CreateAndReject(
-                       false, __func__);
-                 }
-                 // We only wish to observe user interaction in the case of a
-                 // "normal" requestStorageAccess grant. We do not observe user
-                 // interaction where the priveledged API is used. Acquiring
-                 // the storageAccessAPI permission for the first time will only
-                 // occur through the clicking accept on the doorhanger.
-                 if (aReason == ContentBlockingNotifier::eStorageAccessAPI) {
-                   ContentBlockingUserInteraction::Observe(trackingPrincipal);
-                   RefPtr<dom::WindowContext> windowContext =
-                       dom::WindowContext::GetById(innerWindowId);
-                   if (windowContext) {
-                     (void)BounceTrackingProtection::RecordUserActivation(
-                         windowContext);
-                   }
-                 }
-                 return StorageAccessPermissionGrantPromise::CreateAndResolve(
-                     StorageAccessAPIHelper::eAllow, __func__);
-               });
+        ->Then(
+            GetCurrentSerialEventTarget(), __func__,
+            [aReason, trackingPrincipal, innerWindowId, parentBC,
+             trackingOrigin, aCookieBehavior](
+                ParentAccessGrantPromise::ResolveOrRejectValue&& aValue) {
+              if (!aValue.IsResolve() || NS_FAILED(aValue.ResolveValue()) ||
+                  parentBC->IsDiscarded() ||
+                  parentBC->GetCurrentInnerWindowId() != innerWindowId) {
+                return StorageAccessPermissionGrantPromise::CreateAndReject(
+                    false, __func__);
+              }
+              auto* cp = parentBC->Canonical()->GetContentParent();
+              if (!cp || !cp->SendOnAllowAccessFor(parentBC, trackingOrigin,
+                                                   aCookieBehavior, aReason)) {
+                return StorageAccessPermissionGrantPromise::CreateAndReject(
+                    false, __func__);
+              }
+              ContentBlockingNotifier::ReportUnblockingToConsole(
+                  parentBC, NS_ConvertUTF8toUTF16(trackingOrigin), aReason);
+              // We only wish to observe user interaction in the case of a
+              // "normal" requestStorageAccess grant. We do not observe user
+              // interaction where the priveledged API is used. Acquiring
+              // the storageAccessAPI permission for the first time will only
+              // occur through the clicking accept on the doorhanger.
+              if (aReason == ContentBlockingNotifier::eStorageAccessAPI) {
+                ContentBlockingUserInteraction::Observe(trackingPrincipal);
+                RefPtr<dom::WindowContext> windowContext =
+                    dom::WindowContext::GetById(innerWindowId);
+                if (windowContext) {
+                  (void)BounceTrackingProtection::RecordUserActivation(
+                      windowContext);
+                }
+              }
+              return StorageAccessPermissionGrantPromise::CreateAndResolve(
+                  StorageAccessAPIHelper::eAllow, __func__);
+            });
   };
 
   if (aPerformFinalChecks) {
     return aPerformFinalChecks()->Then(
         GetCurrentSerialEventTarget(), __func__,
-        [storePermission](
-            StorageAccessPermissionGrantPromise::ResolveOrRejectValue&&
-                aValue) {
+        [storePermission](PromptPromise::ResolveOrRejectValue&& aValue) {
           if (aValue.IsResolve()) {
-            return storePermission(aValue.ResolveValue());
+            return storePermission(aValue.ResolveValue().mChoice);
           }
           return StorageAccessPermissionGrantPromise::CreateAndReject(false,
                                                                       __func__);
@@ -584,18 +631,19 @@ StorageAccessAPIHelper::CompleteAllowAccessForOnChildProcess(
 
   RefPtr<dom::BrowsingContext> parentBC = aParentContext;
   auto storePermission = [parentBC, aTopLevelWindowId, trackingOrigin,
-                          trackingPrincipal, aCookieBehavior,
-                          aReason](StorageAccessPromptChoices aAllowMode)
+                          trackingPrincipal, aCookieBehavior, aReason,
+                          frameWindowId = parentBC->GetCurrentInnerWindowId()](
+                             PromptDecision aDecision)
       -> RefPtr<StorageAccessPermissionGrantPromise> {
-    if (parentBC->IsDiscarded()) {
+    if (parentBC->IsDiscarded() ||
+        parentBC->GetCurrentInnerWindowId() != frameWindowId) {
       return StorageAccessPermissionGrantPromise::CreateAndReject(false,
                                                                   __func__);
     }
-    // Inform the window we granted permission for. This has to be done in the
-    // window's process. As a child this is always the case.
-    StorageAccessAPIHelper::OnAllowAccessFor(parentBC, trackingOrigin,
-                                             aCookieBehavior, aReason);
-
+    const uint64_t identityRequestId =
+        aReason == ContentBlockingNotifier::eStorageAccessAPI
+            ? aDecision.mIdentityRequestId
+            : 0;
     Maybe<ContentBlockingNotifier::StorageAccessPermissionGrantedReason>
         reportReason;
     // We can directly report here if we can know the origin of the top.
@@ -629,13 +677,19 @@ StorageAccessAPIHelper::CompleteAllowAccessForOnChildProcess(
     return cc
         ->SendStorageAccessPermissionGrantedForOrigin(
             aTopLevelWindowId, parentBC, trackingPrincipal, trackingOrigin,
-            aAllowMode, reportReason, frameOnly)
+            aDecision.mChoice, reportReason, frameOnly, identityRequestId,
+            frameWindowId)
         ->Then(GetCurrentSerialEventTarget(), __func__,
-               [aReason, trackingPrincipal, innerWindowId](
+               [aReason, trackingPrincipal, innerWindowId, parentBC,
+                trackingOrigin, aCookieBehavior](
                    const ContentChild::
                        StorageAccessPermissionGrantedForOriginPromise::
                            ResolveOrRejectValue& aValue) {
-                 if (aValue.IsResolve() && aValue.ResolveValue()) {
+                 if (aValue.IsResolve() && aValue.ResolveValue() &&
+                     !parentBC->IsDiscarded() &&
+                     parentBC->GetCurrentInnerWindowId() == innerWindowId) {
+                   StorageAccessAPIHelper::OnAllowAccessFor(
+                       parentBC, trackingOrigin, aCookieBehavior, aReason);
                    if (aReason == ContentBlockingNotifier::eStorageAccessAPI) {
                      ContentBlockingUserInteraction::Observe(trackingPrincipal);
                      RefPtr<dom::WindowContext> windowContext =
@@ -656,9 +710,7 @@ StorageAccessAPIHelper::CompleteAllowAccessForOnChildProcess(
   if (aPerformFinalChecks) {
     return aPerformFinalChecks()->Then(
         GetCurrentSerialEventTarget(), __func__,
-        [storePermission](
-            StorageAccessPermissionGrantPromise::ResolveOrRejectValue&&
-                aValue) {
+        [storePermission](PromptPromise::ResolveOrRejectValue&& aValue) {
           if (aValue.IsResolve()) {
             return storePermission(aValue.ResolveValue());
           }
@@ -701,49 +753,6 @@ StorageAccessAPIHelper::CompleteAllowAccessForOnChildProcess(
     return;
   }
 
-  glean::contentblocking::storage_access_granted_count
-      .EnumGet(glean::contentblocking::StorageAccessGrantedCountLabel::
-                   eStoragegranted)
-      .Add();
-
-  nsCOMPtr<nsIURI> trackingURI;
-  nsresult rv = NS_NewURI(getter_AddRefs(trackingURI), aTrackingOrigin);
-  if (NS_FAILED(rv)) {
-    trackingURI = nullptr;
-  }
-
-  switch (aReason) {
-    case ContentBlockingNotifier::StorageAccessPermissionGrantedReason::
-        eStorageAccessAPI:
-      glean::contentblocking::storage_access_granted_count
-          .EnumGet(glean::contentblocking::StorageAccessGrantedCountLabel::
-                       eStorageaccessapi)
-          .Add();
-      if (trackingURI) {
-        StorageAccessGrantTelemetryClassification::MaybeReportTracker(
-            static_cast<uint16_t>(
-                glean::contentblocking::StorageAccessGrantedCountLabel::
-                    eStorageaccessapiCt),
-            trackingURI);
-      }
-      break;
-    case ContentBlockingNotifier::StorageAccessPermissionGrantedReason::
-        eOpenerAfterUserInteraction:
-      glean::contentblocking::storage_access_granted_count
-          .EnumGet(glean::contentblocking::StorageAccessGrantedCountLabel::
-                       eOpenerafterui)
-          .Add();
-      if (trackingURI) {
-        StorageAccessGrantTelemetryClassification::MaybeReportTracker(
-            static_cast<uint16_t>(
-                glean::contentblocking::StorageAccessGrantedCountLabel::
-                    eOpenerafteruiCt),
-            trackingURI);
-      }
-      break;
-    default:
-      break;
-  }
   // Theoratically this can be done in the parent process. But right now,
   // we need the channel while notifying content blocking events, and
   // we don't have a trivial way to obtain the channel in the parent
@@ -759,7 +768,8 @@ RefPtr<mozilla::StorageAccessAPIHelper::ParentAccessGrantPromise>
 StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
     uint64_t aTopLevelWindowId, BrowsingContext* aParentContext,
     nsIPrincipal* aTrackingPrincipal, StorageAccessPromptChoices aAllowMode,
-    bool aFrameOnly, uint64_t aExpirationTime) {
+    bool aFrameOnly, uint64_t aExpirationTime, uint64_t aIdentityRequestId,
+    uint64_t aFrameWindowId) {
   MOZ_ASSERT(aTopLevelWindowId != 0);
   MOZ_ASSERT(aTrackingPrincipal);
 
@@ -778,23 +788,28 @@ StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
 
   RefPtr<WindowGlobalParent> wgp =
       WindowGlobalParent::GetByInnerWindowId(aTopLevelWindowId);
-  if (!wgp) {
-    LOG(("Can't get window global parent"));
+  if (!wgp || !wgp->IsCurrentGlobal() ||
+      (aFrameWindowId &&
+       aParentContext->GetCurrentInnerWindowId() != aFrameWindowId)) {
+    LOG(("Storage access requested for an inactive window"));
     return ParentAccessGrantPromise::CreateAndReject(false, __func__);
   }
 
-  // If the permission is granted on a first-party window, also have to update
-  // the permission to all the other windows with the same tracking origin (in
-  // the same tab), if any, only it is not a frame-only permission grant which
-  // does not propogate.
-  if (!aFrameOnly) {
-    StorageAccessAPIHelper::UpdateAllowAccessOnParentProcess(aParentContext,
-                                                             trackingOrigin);
+  dom::WebIdentityParent* actor = nullptr;
+  if (aIdentityRequestId) {
+    auto* frame = aParentContext->Canonical()->GetCurrentWindowGlobal();
+    actor = wgp->StorageAccessIdentityRequest(aTrackingPrincipal);
+    if (!frame || frame == wgp || frame->InnerWindowId() != aFrameWindowId ||
+        frame->TopWindowContext() != wgp ||
+        !frame->DocumentPrincipal()->Equals(aTrackingPrincipal) || !actor ||
+        !actor->IsCurrentRequest(aIdentityRequestId)) {
+      return ParentAccessGrantPromise::CreateAndReject(false, __func__);
+    }
   }
 
   return StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
       wgp->DocumentPrincipal(), aTrackingPrincipal, aAllowMode, aFrameOnly,
-      aExpirationTime);
+      aExpirationTime, actor, aParentContext);
 }
 
 /* static */
@@ -802,7 +817,8 @@ RefPtr<mozilla::StorageAccessAPIHelper::ParentAccessGrantPromise>
 StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
     nsIPrincipal* aParentPrincipal, nsIPrincipal* aTrackingPrincipal,
     StorageAccessPromptChoices aAllowMode, bool aFrameOnly,
-    uint64_t aExpirationTime) {
+    uint64_t aExpirationTime, dom::WebIdentityParent* aIdentityRequest,
+    dom::BrowsingContext* aParentContext) {
   MOZ_ASSERT(XRE_IsParentProcess());
   MOZ_ASSERT(aAllowMode == eAllow || aAllowMode == eAllowAutoGrant);
 
@@ -841,22 +857,6 @@ StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
     return ParentAccessGrantPromise::CreateAndReject(false, __func__);
   }
 
-  // Remember that this pref is stored in seconds!
-  uint32_t expirationType = nsIPermissionManager::EXPIRE_TIME;
-  uint32_t expirationTime = aExpirationTime * 1000;
-  int64_t when = (PR_Now() / PR_USEC_PER_MSEC) + expirationTime;
-
-  uint32_t privateBrowsingId = 0;
-  rv = aParentPrincipal->GetPrivateBrowsingId(&privateBrowsingId);
-  if ((!NS_WARN_IF(NS_FAILED(rv)) && privateBrowsingId > 0) ||
-      (aAllowMode == eAllowAutoGrant)) {
-    // If we are coming from a private window or are automatically granting a
-    // permission, make sure to store a session-only permission which won't
-    // get persisted to disk.
-    expirationType = nsIPermissionManager::EXPIRE_SESSION;
-    when = 0;
-  }
-
   nsAutoCString type;
   if (aFrameOnly) {
     bool success = AntiTrackingUtils::CreateStorageFramePermissionKey(
@@ -868,15 +868,71 @@ StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
     AntiTrackingUtils::CreateStoragePermissionKey(trackingOrigin, type);
   }
 
-  LOG(
-      ("Computed permission key: %s, expiry: %u, proceeding to save in the "
-       "permission manager",
-       type.get(), expirationTime));
+  uint64_t owner = 0;
+  uint32_t expirationType = nsIPermissionManager::EXPIRE_TIME;
+  const int64_t now = PR_Now() / PR_USEC_PER_MSEC;
+  int64_t when = now + int64_t(aExpirationTime) * 1000;
+  const uint32_t sessionLimit =
+      StaticPrefs::privacy_restrict3rdpartystorage_session_grant_limit();
+  if (sessionLimit) {
+    expirationType = nsIPermissionManager::EXPIRE_SESSION;
+    when = std::min(when, now + int64_t(sessionLimit) * 1000);
 
-  rv = permManager->AddFromPrincipal(aParentPrincipal, type,
-                                     nsIPermissionManager::ALLOW_ACTION,
-                                     expirationType, when);
+    nsCOMPtr<nsIPermission> existing;
+    rv = permManager->GetPermissionObject(aParentPrincipal, type, true,
+                                          getter_AddRefs(existing));
+    if (NS_FAILED(rv)) {
+      return ParentAccessGrantPromise::CreateAndReject(false, __func__);
+    }
+    if (!existing && aIdentityRequest && aAllowMode == eAllow) {
+      owner = aIdentityRequest->OwnStorageGrant(trackingOrigin, type);
+    }
+    if (existing) {
+      uint32_t capability, oldType;
+      int64_t deadline;
+      if (NS_SUCCEEDED(existing->GetCapability(&capability)) &&
+          capability == nsIPermissionManager::ALLOW_ACTION &&
+          NS_SUCCEEDED(existing->GetExpireType(&oldType)) &&
+          oldType == nsIPermissionManager::EXPIRE_SESSION &&
+          NS_SUCCEEDED(existing->GetExpireTime(&deadline)) && deadline > now) {
+        when = std::min(when, deadline);
+      }
+    }
+  } else {
+    uint32_t privateBrowsingId = 0;
+    rv = aParentPrincipal->GetPrivateBrowsingId(&privateBrowsingId);
+    if ((!NS_WARN_IF(NS_FAILED(rv)) && privateBrowsingId > 0) ||
+        aAllowMode == eAllowAutoGrant) {
+      expirationType = nsIPermissionManager::EXPIRE_SESSION;
+      when = 0;
+    }
+  }
+
+  LOG((
+      "Computed permission key: %s, expiry type: %u, proceeding to save in the "
+      "permission manager",
+      type.get(), expirationType));
+
+  rv = owner ? permManager->AddStorageGrantForIdentityRequest(aParentPrincipal,
+                                                              type, when, owner)
+             : permManager->AddFromPrincipal(aParentPrincipal, type,
+                                             nsIPermissionManager::ALLOW_ACTION,
+                                             expirationType, when);
   (void)NS_WARN_IF(NS_FAILED(rv));
+
+  if (NS_SUCCEEDED(rv) && sessionLimit) {
+    rv = TemporaryAccessGrantObserver::Create(permManager, aParentPrincipal,
+                                              type, when);
+    if (NS_FAILED(rv)) {
+      (void)permManager->RemoveFromPrincipal(aParentPrincipal, type);
+      return ParentAccessGrantPromise::CreateAndReject(false, __func__);
+    }
+  }
+
+  if (NS_SUCCEEDED(rv) && aParentContext && !aParentContext->IsDiscarded() &&
+      !aFrameOnly) {
+    UpdateAllowAccessOnParentProcess(aParentContext, trackingOrigin);
+  }
 
   if (StaticPrefs::privacy_antitracking_testing()) {
     nsCOMPtr<nsIObserverService> obs = services::GetObserverService();
@@ -884,7 +940,7 @@ StorageAccessAPIHelper::SaveAccessForOriginOnParentProcess(
                          nullptr);
   }
 
-  if (NS_SUCCEEDED(rv) && (aAllowMode == eAllowAutoGrant)) {
+  if (NS_SUCCEEDED(rv) && !sessionLimit && aAllowMode == eAllowAutoGrant) {
     // Make sure temporary access grants do not survive more than 24 hours.
     TemporaryAccessGrantObserver::Create(permManager, aParentPrincipal, type);
   }
@@ -1255,59 +1311,4 @@ void StorageAccessAPIHelper::UpdateAllowAccessOnParentProcess(
       }
     });
   }
-}
-
-NS_IMPL_ISUPPORTS(StorageAccessGrantTelemetryClassification,
-                  nsIUrlClassifierFeatureCallback);
-
-StorageAccessGrantTelemetryClassification::
-    StorageAccessGrantTelemetryClassification(uint16_t aType)
-    : mType(aType) {}
-
-// static
-void StorageAccessGrantTelemetryClassification::MaybeReportTracker(
-    uint16_t aType, nsIURI* aURI) {
-  MOZ_ASSERT(aURI);
-  nsresult rv = NS_OK;
-  nsCOMPtr<nsIURIClassifier> uriClassifier =
-      do_GetService(NS_URICLASSIFIERSERVICE_CONTRACTID, &rv);
-  NS_ENSURE_SUCCESS_VOID(rv);
-  NS_ENSURE_TRUE_VOID(uriClassifier);
-
-  const nsTArray<nsCString>& featureNames =
-      GetClassifierFeatureNamesForTrackers();
-
-  RefPtr<StorageAccessGrantTelemetryClassification> classification =
-      new StorageAccessGrantTelemetryClassification(aType);
-
-  rv = uriClassifier->AsyncClassifyLocalWithFeatureNames(
-      aURI, featureNames, nsIUrlClassifierFeature::blocklist, classification);
-  (void)NS_WARN_IF(NS_FAILED(rv));
-}
-
-// nsIUrlClassifierFeatureCallback
-NS_IMETHODIMP
-StorageAccessGrantTelemetryClassification::OnClassifyComplete(
-    const nsTArray<RefPtr<nsIUrlClassifierFeatureResult>>& aResults) {
-  // If this URI is classified as a tracker, increment that category and the
-  // base value.
-  if (!aResults.IsEmpty()) {
-    // Because of compilation errors importing glean headers, we cannot use
-    // glean::contentblocking::StorageAccessGrantedCountLabel as the parameter
-    // to this constructor directly, so we do the next best thing and use its
-    // base type and make sure we don't go over the maximum defined value
-    if (static_cast<uint16_t>(glean::contentblocking::
-                                  StorageAccessGrantedCountLabel::e__Other__) <
-        mType) {
-      mType = static_cast<uint16_t>(
-          glean::contentblocking::StorageAccessGrantedCountLabel::e__Other__);
-    }
-    glean::contentblocking::StorageAccessGrantedCountLabel type{mType};
-    glean::contentblocking::storage_access_granted_count
-        .EnumGet(glean::contentblocking::StorageAccessGrantedCountLabel::
-                     eStoragegrantedCt)
-        .Add();
-    glean::contentblocking::storage_access_granted_count.EnumGet(type).Add();
-  }
-  return NS_OK;
 }

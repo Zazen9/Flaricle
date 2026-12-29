@@ -42,6 +42,7 @@
 #include "mozilla/dom/SecurityPolicyViolationEvent.h"
 #include "mozilla/dom/SessionStoreRestoreData.h"
 #include "mozilla/dom/WindowContext.h"
+#include "mozilla/LoadInfo.h"
 #include "mozilla/dom/WindowGlobalActorsBinding.h"
 #include "mozilla/dom/WindowGlobalParent.h"
 #include "mozilla/gfx/2D.h"
@@ -377,6 +378,13 @@ void WindowGlobalChild::Init() {
 
 void WindowGlobalChild::InitWindowGlobal(nsGlobalWindowInner* aWindow) {
   mWindowGlobal = aWindow;
+  if (Document* doc = aWindow->GetExtantDoc()) {
+    if (nsIChannel* channel = doc->GetChannel()) {
+      nsCOMPtr<nsILoadInfo> loadInfo = channel->LoadInfo();
+      mWindowContext->SetTimedDocumentGrant(
+          static_cast<net::LoadInfo*>(loadInfo.get())->TimedDocumentGrant());
+    }
+  }
 }
 
 void WindowGlobalChild::OnNewDocument(Document* aDocument) {
@@ -457,12 +465,15 @@ void WindowGlobalChild::OnNewDocument(Document* aDocument) {
     nsCOMPtr<nsILoadInfo> loadInfo(channel->LoadInfo());
     txn.SetIsOriginalFrameSource(loadInfo->GetOriginalFrameSrcLoad());
 
-    nsILoadInfo::StoragePermissionState storageAccess =
-        loadInfo->GetStoragePermission();
+    mWindowContext->SetTimedDocumentGrant(
+        static_cast<net::LoadInfo*>(loadInfo.get())->TimedDocumentGrant());
     txn.SetUsingStorageAccess(
-        storageAccess == nsILoadInfo::HasStoragePermission ||
-        storageAccess == nsILoadInfo::StoragePermissionAllowListed);
+        AntiTrackingUtils::HasActiveStoragePermission(loadInfo));
+    txn.SetStoragePermissionDeadline(loadInfo->GetStoragePermissionDeadline());
   } else {
+    mWindowContext->SetTimedDocumentGrant(nullptr);
+    txn.SetUsingStorageAccess(false);
+    txn.SetStoragePermissionDeadline(0);
     txn.SetIsOriginalFrameSource(false);
   }
 
@@ -1041,8 +1052,9 @@ IPCResult WindowGlobalChild::RecvNotifyAudioSessionStateChanged(
   return IPC_OK();
 }
 
-IPCResult WindowGlobalChild::RecvNotifyPermissionChange(const nsCString& aType,
-                                                        uint32_t aPermission) {
+IPCResult WindowGlobalChild::RecvNotifyPermissionChange(
+    const nsCString& aType, uint32_t aPermission, int64_t aDeadline,
+    mozilla::ipc::ReadOnlySharedMemoryHandle&& aGrant) {
   nsCOMPtr<nsIObserverService> observerService = services::GetObserverService();
   NS_ENSURE_TRUE(observerService,
                  IPC_FAIL(this, "Failed to get observer service"));
@@ -1050,12 +1062,35 @@ IPCResult WindowGlobalChild::RecvNotifyPermissionChange(const nsCString& aType,
       static_cast<nsPIDOMWindowInner*>(this->GetWindowGlobal());
   observerService->NotifyObservers(notifyTarget, "perm-changed-notify-only",
                                    NS_ConvertUTF8toUTF16(aType).get());
-  // We only need to handle the revoked permission case here. The permission
-  // grant case is handled via the Storage Access API code.
-  if (this->GetWindowGlobal() &&
-      this->GetWindowGlobal()->UsingStorageAccess() &&
-      aPermission != nsIPermissionManager::ALLOW_ACTION) {
-    this->GetWindowGlobal()->SaveStorageAccessPermissionRevoked();
+  if (notifyTarget) {
+    auto* doc = notifyTarget->GetExtantDoc();
+    if (doc && doc->HasStorageAccessPermissionGrantedByAllowList()) {
+      return IPC_OK();
+    }
+    auto* wc = WindowContext();
+    if (aPermission != nsIPermissionManager::ALLOW_ACTION) {
+      if (wc->GetUsingStorageAccess()) {
+        notifyTarget->SaveStorageAccessPermissionRevoked();
+      } else {
+        wc->SetTimedDocumentGrant(nullptr);
+        (void)wc->SetStoragePermissionDeadline(0);
+      }
+    } else if (doc) {
+      RefPtr grant = TimedStoragePermissionReader::Map(aGrant);
+      if (wc->GetUsingStorageAccess() && !wc->UsingStorageAccess()) {
+        notifyTarget->SaveStorageAccessPermissionRevoked();
+      }
+      const auto* current = wc->TimedDocumentGrant();
+      if (wc->GetStoragePermissionDeadline() != aDeadline ||
+          (current ? current->Generation() : 0) !=
+              (grant ? grant->Generation() : 0)) {
+        wc->SetTimedDocumentGrant(grant);
+        (void)wc->SetStoragePermissionDeadline(aDeadline);
+        if (wc->GetUsingStorageAccess()) {
+          notifyTarget->SaveStorageAccessPermissionGranted();
+        }
+      }
+    }
   }
   return IPC_OK();
 }

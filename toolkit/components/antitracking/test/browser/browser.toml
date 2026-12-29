@@ -169,7 +169,7 @@ support-files = ["localStorageEvents.html"]
 support-files = ["cookies.sjs"]
 
 ["browser_partitionedProviderState.js"]
-support-files = ["cookies.sjs"]
+support-files = ["cookies.sjs", "providerRedirect.sjs", "providerStateWorker.js"]
 
 ["browser_partitionedServiceWorkers.js"]
 skip-if = [

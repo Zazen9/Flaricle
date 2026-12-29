@@ -5,6 +5,7 @@
 #include "mozilla/dom/WindowGlobalActor.h"
 
 #include "AutoplayPolicy.h"
+#include "mozilla/AntiTrackingUtils.h"
 #include "mozilla/Components.h"
 #include "mozilla/ContentBlockingAllowList.h"
 #include "mozilla/Logging.h"
@@ -161,11 +162,10 @@ WindowGlobalInit WindowGlobalActor::WindowInitializer(
     fields.Get<Indexes::IDX_IsOriginalFrameSource>() =
         loadInfo->GetOriginalFrameSrcLoad();
 
-    nsILoadInfo::StoragePermissionState storageAccess =
-        loadInfo->GetStoragePermission();
     fields.Get<Indexes::IDX_UsingStorageAccess>() =
-        storageAccess == nsILoadInfo::HasStoragePermission ||
-        storageAccess == nsILoadInfo::StoragePermissionAllowListed;
+        AntiTrackingUtils::HasActiveStoragePermission(loadInfo);
+    fields.Get<Indexes::IDX_StoragePermissionDeadline>() =
+        loadInfo->GetStoragePermissionDeadline();
   }
 
   fields.Get<Indexes::IDX_IsLocalIP>() =

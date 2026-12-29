@@ -308,6 +308,10 @@ typescript:
             # These should be kept in sync with the list of includes in
             # tools/lint/typescript.yml
             # Only newtab has jsx files.
+            - 'browser/actors/**/*.*js'
+            - 'browser/actors/**/*.ts'
+            - 'browser/components/controlcenter/**/*.*js'
+            - 'browser/components/controlcenter/**/*.ts'
             - 'browser/components/places/**/*.*js'
             - 'browser/components/places/**/*.ts'
             - 'browser/components/search/**/*.*js'
@@ -321,6 +325,7 @@ typescript:
             - 'browser/extensions/newtab/**/*.*js'
             - 'browser/extensions/newtab/**/*.jsx'
             - 'browser/extensions/newtab/**/*.ts'
+            - 'browser/extensions/newtab/**/*.tsx'
             - 'devtools/client/settings/**/*.*js'
             - 'devtools/client/settings/**/*.ts'
             - 'toolkit/components/extensions/**/*.*js'

@@ -1,0 +1,13 @@
+{
+  "extends": "../../../tools/@types/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "plugins": [
+      {
+        "transform": "../../../tools/ts/plugins/checkRootOnly.js",
+        "transformProgram": true
+      }
+    ]
+  },
+  "include": ["FlaricleLogin.sys.ts"]
+}

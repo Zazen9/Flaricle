@@ -6,7 +6,7 @@ import { render } from "@testing-library/react";
 import {
   createReorderFlip,
   useReorderFlip,
-} from "content-src/lib/useReorderFlip.jsx";
+} from "content-src/lib/useReorderFlip";
 
 // jsdom has no layout, so each tile's rect is stubbed and mutated between
 // syncs to simulate a reorder. The engine only reads left/top.

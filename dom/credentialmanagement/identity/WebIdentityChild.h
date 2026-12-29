@@ -24,7 +24,8 @@ class WebIdentityChild final : public PWebIdentityChild {
 
   MOZ_CAN_RUN_SCRIPT_BOUNDARY
   mozilla::ipc::IPCResult RecvOpenContinuationWindow(
-      nsIURI* aContinueURI, const OpenContinuationWindowResolver& aResolver);
+      uint64_t aGeneration, nsIURI* aContinueURI,
+      const OpenContinuationWindowResolver& aResolver);
 
  private:
   ~WebIdentityChild() = default;

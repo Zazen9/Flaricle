@@ -401,6 +401,9 @@ void IDBTransaction::OnRequestFinished(
     }
 
     if (aRequestCompletedSuccessfully) {
+      if (mDatabase->HasRevokedGrant()) {
+        Abort(NS_ERROR_DOM_INDEXEDDB_ABORT_ERR);
+      }
       if (mReadyState == ReadyState::Inactive) {
         mReadyState = ReadyState::Committing;
       }
@@ -760,6 +763,12 @@ void IDBTransaction::Commit(ErrorResult& aRv) {
 
   MOZ_ASSERT(!mSentCommitOrAbort);
 
+  if (mDatabase->HasRevokedGrant()) {
+    Abort(NS_ERROR_DOM_INDEXEDDB_ABORT_ERR);
+    aRv = NS_ERROR_DOM_INDEXEDDB_ABORT_ERR;
+    return;
+  }
+
   MOZ_ASSERT(mReadyState == ReadyState::Active);
   mReadyState = ReadyState::Committing;
   if (NS_WARN_IF(NS_FAILED(mAbortCode))) {
@@ -1075,6 +1084,10 @@ void IDBTransaction::CommitIfNotStarted() {
   // Maybe commit if there were no requests generated.
   if (!mStarted) {
     MOZ_ASSERT(!mPendingRequestCount);
+    if (mDatabase->HasRevokedGrant()) {
+      Abort(NS_ERROR_DOM_INDEXEDDB_ABORT_ERR);
+      return;
+    }
     mReadyState = ReadyState::Finished;
 
     SendCommit(true);

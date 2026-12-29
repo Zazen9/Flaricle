@@ -63,11 +63,8 @@ fn open_read_fast_fail(path: &Path) -> io::Result<File> {
 /// header. q-values decrease by 0.1 for each subsequent language,
 /// with a minimum value of 0.1.
 ///
-/// Ex: passing: ["en", "ja"]
-///     returns: "en,ja;q=0.9"
-///
-///     passing: ["en", "ja", "fr-CA"]
-///     returns: "en,ja;q=0.9,fr-CA;q=0.8"
+/// For example, `["en", "ja"]` produces `en,ja;q=0.9`. Adding `fr-CA`
+/// produces `en,ja;q=0.9,fr-CA;q=0.8`.
 pub extern "C" fn rust_prepare_accept_languages(
     i_accept_languages: &ThinVec<nsCString>,
     o_accept_languages: &mut nsACString,

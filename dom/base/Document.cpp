@@ -21154,9 +21154,8 @@ Document::CreatePermissionGrantPromise(nsPIDOMWindowInner* aInnerWindow,
 
   return [inner, self, principal, aHasUserInteraction, aRequireUserInteraction,
           aFrameOnly]() {
-    RefPtr<StorageAccessAPIHelper::StorageAccessPermissionGrantPromise::Private>
-        p = new StorageAccessAPIHelper::StorageAccessPermissionGrantPromise::
-            Private(__func__);
+    RefPtr<StorageAccessAPIHelper::PromptPromise::Private> p =
+        new StorageAccessAPIHelper::PromptPromise::Private(__func__);
 
     RefPtr<PWindowGlobalChild::GetStorageAccessPermissionPromise> promise;
     // Test the permission
@@ -21170,7 +21169,9 @@ Document::CreatePermissionGrantPromise(nsPIDOMWindowInner* aInnerWindow,
     promise->Then(
         GetCurrentSerialEventTarget(), __func__,
         [self, p, inner, principal, aHasUserInteraction,
-         aRequireUserInteraction, aFrameOnly](uint32_t aAction) {
+         aRequireUserInteraction,
+         aFrameOnly](const StorageAccessPermissionDecision& aDecision) {
+          uint32_t aAction = aDecision.action();
           if (aAction == nsIPermissionManager::ALLOW_ACTION) {
             p->Resolve(StorageAccessAPIHelper::eAllow, __func__);
             return;
@@ -21202,29 +21203,16 @@ Document::CreatePermissionGrantPromise(nsPIDOMWindowInner* aInnerWindow,
               StorageAccessPermissionRequest::Create(
                   inner, principal, aFrameOnly,
                   // Allow
-                  [p] {
-                    glean::dom::storage_access_api_ui
-                        .EnumGet(glean::dom::StorageAccessApiUiLabel::eAllow)
-                        .Add();
-                    p->Resolve(StorageAccessAPIHelper::eAllow, __func__);
+                  [p, id = aDecision.identityRequestId()] {
+                    p->Resolve(StorageAccessAPIHelper::PromptDecision(
+                                   StorageAccessAPIHelper::eAllow, id),
+                               __func__);
                   },
                   // Block
-                  [p] {
-                    glean::dom::storage_access_api_ui
-                        .EnumGet(glean::dom::StorageAccessApiUiLabel::eDeny)
-                        .Add();
-                    p->Reject(false, __func__);
-                  });
+                  [p] { p->Reject(false, __func__); });
 
           using PromptResult = ContentPermissionRequestBase::PromptResult;
           PromptResult pr = sapr->CheckPromptPrefs();
-
-          if (pr == PromptResult::Pending) {
-            // We're about to show a prompt, record the request attempt
-            glean::dom::storage_access_api_ui
-                .EnumGet(glean::dom::StorageAccessApiUiLabel::eRequest)
-                .Add();
-          }
 
           bool isThirdPartyTracker =
               nsContentUtils::IsThirdPartyTrackingResourceWindow(inner);
@@ -21236,7 +21224,7 @@ Document::CreatePermissionGrantPromise(nsPIDOMWindowInner* aInnerWindow,
               ->Then(
                   GetCurrentSerialEventTarget(), __func__,
                   // If the autogrant check didn't fail, call this function
-                  [p, pr, sapr,
+                  [p, pr, sapr, id = aDecision.identityRequestId(),
                    inner](const Document::
                               AutomaticStorageAccessPermissionGrantPromise::
                                   ResolveOrRejectValue& aValue) -> void {
@@ -21253,11 +21241,6 @@ Document::CreatePermissionGrantPromise(nsPIDOMWindowInner* aInnerWindow,
                         storageAccessCanBeGrantedAutomatically) {
                       pr2 = PromptResult::Granted;
                       autoGrant = true;
-
-                      glean::dom::storage_access_api_ui
-                          .EnumGet(glean::dom::StorageAccessApiUiLabel::
-                                       eAllowautomatically)
-                          .Add();
                     }
 
                     // If we can complete the permission request, do so.
@@ -21271,14 +21254,15 @@ Document::CreatePermissionGrantPromise(nsPIDOMWindowInner* aInnerWindow,
                           choice = StorageAccessAPIHelper::eAllowAutoGrant;
                         }
                         if (!autoGrant) {
-                          p->Resolve(choice, __func__);
+                          p->Resolve(StorageAccessAPIHelper::PromptDecision(
+                                         choice, id),
+                                     __func__);
                         } else {
                           // We capture sapr here to prevent it from destructing
                           // before the callbacks complete.
                           sapr->MaybeDelayAutomaticGrants()->Then(
                               GetCurrentSerialEventTarget(), __func__,
-                              [p, sapr, choice] {
-                                p->Resolve(choice, __func__);
+                              [p, sapr, choice] { p->Resolve(choice, __func__);
                               },
                               [p, sapr] { p->Reject(false, __func__); });
                         }
@@ -21678,7 +21662,7 @@ Document::AutomaticStorageAccessPermissionCanBeGranted(
     bool hasUserActivation, bool isThirdPartyTracker) {
   // requestStorageAccessForOrigin may not require user activation. If we don't
   // have user activation at this point we should always show the prompt.
-  if (!hasUserActivation ||
+  if (!hasUserActivation || !StaticPrefs::dom_storage_access_auto_grants() ||
       !StaticPrefs::privacy_antitracking_enableWebcompat()) {
     return AutomaticStorageAccessPermissionGrantPromise::CreateAndResolve(
         false, __func__);
@@ -21984,7 +21968,7 @@ nsICookieJarSettings* Document::CookieJarSettings() {
 
 bool Document::UsingStorageAccess() {
   if (WindowContext* wc = GetWindowContext()) {
-    return wc->GetUsingStorageAccess();
+    return wc->UsingStorageAccess();
   }
 
   // If we don't yet have a window context, we have to use the decision
@@ -21994,10 +21978,7 @@ bool Document::UsingStorageAccess() {
   }
 
   nsCOMPtr<nsILoadInfo> loadInfo = mChannel->LoadInfo();
-  nsILoadInfo::StoragePermissionState storageAccess =
-      loadInfo->GetStoragePermission();
-  return storageAccess == nsILoadInfo::HasStoragePermission ||
-         storageAccess == nsILoadInfo::StoragePermissionAllowListed;
+  return AntiTrackingUtils::HasActiveStoragePermission(loadInfo);
 }
 
 bool Document::IsOn3PCBExceptionList() const {
@@ -22035,7 +22016,8 @@ nsIPrincipal* Document::EffectiveStoragePrincipal() const {
   }
 
   // Return our cached storage principal if one exists.
-  if (mActiveStoragePrincipal) {
+  auto* wc = GetWindowContext();
+  if (mActiveStoragePrincipal && (!wc || !wc->StoragePermissionExpired())) {
     return mActiveStoragePrincipal;
   }
 
@@ -22084,7 +22066,8 @@ nsIPrincipal* Document::EffectiveCookiePrincipal() const {
     return NodePrincipal();
   }
 
-  if (mActiveCookiePrincipal) {
+  auto* wc = GetWindowContext();
+  if (mActiveCookiePrincipal && (!wc || !wc->StoragePermissionExpired())) {
     return mActiveCookiePrincipal;
   }
 

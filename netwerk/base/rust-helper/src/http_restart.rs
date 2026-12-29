@@ -109,8 +109,8 @@ mod tests {
             (0, 0, 2, true, NS_ERROR_ILLEGAL_DURING_SHUTDOWN),
         ] {
             assert_eq!(
-                rust_net_check_http_restart(position, count, limit, shutdown),
-                expected
+                rust_net_check_http_restart(position, count, limit, shutdown).0,
+                expected.0
             );
         }
     }

@@ -3,7 +3,7 @@
  * You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { act, renderHook } from "@testing-library/react";
-import { useAppendPinDrop } from "content-src/components/TopSites/useAppendPinDrop.jsx";
+import { useAppendPinDrop } from "content-src/components/TopSites/useAppendPinDrop";
 
 // A placeholder ref whose rect contains (50, 50) but not (500, 500).
 const placeholderAt = () => ({

@@ -22,6 +22,7 @@ include "mozilla/net/CacheInfoIPCTypes.h";
 include "mozilla/AntiTrackingIPCUtils.h";
 include "mozilla/net/ClassOfService.h";
 
+[MoveOnly] using mozilla::ipc::ReadOnlySharedMemoryHandle from "mozilla/ipc/SharedMemoryHandle.h";
 using mozilla::OriginAttributes from "mozilla/ipc/BackgroundUtils.h";
 using mozilla::net::RequestHeaderTuples from "mozilla/net/PHttpChannelParams.h";
 using struct nsHttpAtom from "nsHttp.h";
@@ -209,6 +210,7 @@ struct LoadInfoArgs
   uint32_t                    requestBlockingReason;
   PolicyContainerArgs?        policyContainerToInherit;
   StoragePermissionState      storagePermission;
+  int64_t storagePermissionDeadline;
   IPAddressSpace              parentIPAddressSpace;
   IPAddressSpace              ipAddressSpace;
   RFPTargetSet?               overriddenFingerprintingSettings;
@@ -308,6 +310,7 @@ struct ParentLoadInfoForwarderArgs
   uint32_t requestBlockingReason;
 
   StoragePermissionState storagePermission;
+  int64_t storagePermissionDeadline;
 
   RFPTargetSet? overriddenFingerprintingSettings;
 
@@ -513,6 +516,7 @@ struct EarlyHintConnectArgs {
 };
 
 struct RedirectToRealChannelArgs {
+  ReadOnlySharedMemoryHandle timedGrantHandle;
   uint32_t registrarId;
   nullable nsIURI uri;
   uint32_t newLoadFlags;

@@ -138,6 +138,7 @@ namespace cache {
 class CacheStorage;
 }  // namespace cache
 class IDBFactory;
+class StorageAccessGrant;
 }  // namespace dom
 }  // namespace mozilla
 
@@ -1478,6 +1479,8 @@ class nsGlobalWindowInner final : public mozilla::dom::EventTarget,
   nsCOMPtr<nsIURI> mLastOpenedURI;
 #endif
 
+  mozilla::dom::StorageAccessGrant* CurrentStorageAccessGrant();
+  RefPtr<mozilla::dom::StorageAccessGrant> mStorageAccessGrant;
   RefPtr<mozilla::dom::IDBFactory> mIndexedDB;
 
   // This flag keeps track of whether this window is currently

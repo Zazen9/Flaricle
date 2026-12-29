@@ -112,6 +112,8 @@ class IDBDatabase final : public DOMEventTargetHelper {
     CloseInternal();
   }
 
+  bool HasRevokedGrant() const;
+
   bool IsClosed() const {
     AssertIsOnOwningThread();
 

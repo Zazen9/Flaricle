@@ -724,6 +724,9 @@ interface nsILoadInfo : nsISupports
   [infallible] attribute nsILoadInfo_StoragePermissionState
         storagePermission;
 
+  /** Absolute session grant deadline in milliseconds since the epoch, or zero. */
+  [infallible] attribute long long storagePermissionDeadline;
+
   /**
    * Get the granular overrides of fingerprinting protections associated to the
    * channel, the value will override the default fingerprinting protection

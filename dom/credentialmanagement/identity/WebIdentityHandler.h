@@ -24,6 +24,9 @@ class WebIdentityHandler final : public AbortFollower {
     MOZ_ASSERT(aWindow);
   }
 
+  bool HasPendingRequest(uint64_t aGeneration) const {
+    return mGetPromise && mRequestGeneration == aGeneration;
+  }
   bool MaybeCreateActor();
   void ActorDestroyed();
 
@@ -56,6 +59,7 @@ class WebIdentityHandler final : public AbortFollower {
   ~WebIdentityHandler();
   nsCOMPtr<nsPIDOMWindowInner> mWindow;
   RefPtr<WebIdentityChild> mActor;
+  uint64_t mRequestGeneration = 0;
   RefPtr<Promise> mGetPromise;
 };
 

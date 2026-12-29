@@ -35,7 +35,7 @@ const DEFAULT_PROPS = {
   closePanel: jest.fn(),
 };
 
-// Base.jsx owns the subpanel state in production. This harness stands in for
+// Base.tsx owns the subpanel state in production. This harness stands in for
 // it: openPanel records the category and shows the panel, closePanel hides
 // the panel but keeps the category, exactly as Base does.
 const Harness = React.forwardRef(function Harness(

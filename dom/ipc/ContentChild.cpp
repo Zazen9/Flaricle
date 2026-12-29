@@ -3543,6 +3543,9 @@ mozilla::ipc::IPCResult ContentChild::RecvCrossProcessRedirect(
     return IPC_OK();
   }
 
+  static_cast<mozilla::net::LoadInfo*>(loadInfo.get())
+      ->MapTimedDocumentGrant(aArgs.timedGrantHandle());
+
   // The parent process has already validated this PrincipalToInherit.
   if (nsCOMPtr<nsIPrincipal> principalToInherit =
           loadInfo->PrincipalToInherit()) {
@@ -3712,10 +3715,10 @@ mozilla::ipc::IPCResult ContentChild::RecvOnAllowAccessFor(
     const nsCString& aTrackingOrigin, uint32_t aCookieBehavior,
     const ContentBlockingNotifier::StorageAccessPermissionGrantedReason&
         aReason) {
-  MOZ_ASSERT(!aContext.IsNull(), "Browsing context cannot be null");
-
-  StorageAccessAPIHelper::OnAllowAccessFor(
-      aContext.GetMaybeDiscarded(), aTrackingOrigin, aCookieBehavior, aReason);
+  if (!aContext.IsNullOrDiscarded() && aContext.get()->IsInProcess()) {
+    StorageAccessAPIHelper::OnAllowAccessFor(
+        aContext.get(), aTrackingOrigin, aCookieBehavior, aReason);
+  }
 
   return IPC_OK();
 }

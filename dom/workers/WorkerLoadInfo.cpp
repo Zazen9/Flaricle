@@ -23,6 +23,7 @@
 #include "nsIReferrerInfo.h"
 #include "nsNetUtil.h"
 #include "nsScriptSecurityManager.h"
+#include "prtime.h"
 
 namespace mozilla {
 
@@ -81,6 +82,12 @@ inline void SwapToISupportsArray(SmartPtr<T>& aSrc,
 }
 
 }  // namespace
+
+bool WorkerLoadInfoData::StoragePermissionExpired() const {
+  return (mStoragePermissionDeadline &&
+          mStoragePermissionDeadline <= PR_Now() / PR_USEC_PER_MSEC) ||
+         (mTimedDocumentGrant && !mTimedDocumentGrant->IsActive());
+}
 
 WorkerLoadInfoData::WorkerLoadInfoData()
     : mLoadFlags(nsIRequest::LOAD_NORMAL),

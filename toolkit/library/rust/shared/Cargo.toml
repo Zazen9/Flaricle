@@ -147,6 +147,9 @@ viaduct = "0.1"
 viaduct-necko = { path = "../../../../services/application-services/components/viaduct-necko" }
 webext-storage = "0.1"
 
+[target.'cfg(all(unix, not(any(target_os = "android", target_vendor = "apple"))))'.dependencies]
+v4l2_probe = { path = "../../../../widget/gtk/v4l2-probe" }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 backgroundtaskregistrar = { path = "../../../../toolkit/components/taskscheduler/rust", optional = true }
 win32_process_mitigations = { path = "../../../crashreporter/win32_process_mitigations" }

@@ -116,7 +116,6 @@ VIAddVersionKey "OriginalFilename" "setup.exe"
 !insertmacro CheckForFilesInUse
 !insertmacro CleanMaintenanceServiceLogs
 !insertmacro CopyFilesFromDir
-!insertmacro CopyPostSigningData
 !insertmacro CreateRegKey
 !insertmacro GetFirstInstallPath
 !insertmacro GetLongPath
@@ -771,28 +770,6 @@ Section "-InstallEndCleanup"
   DetailPrint "$(STATUS_CLEANUP)"
   SetDetailsPrint none
 
-  ; Maybe copy the post-signing data?
-  ${GetParameters} $0
-  ClearErrors
-  ; We don't get post-signing data from the MSI.
-  ${GetOptions} $0 "/LaunchedFromMSI" $1
-  ${If} ${Errors}
-    ; The stub will handle copying the data if it ran us.
-    ClearErrors
-    ${GetOptions} $0 "/LaunchedFromStub" $1
-    ${If} ${Errors}
-      ; We're being run standalone, copy the data.
-      ${CopyPostSigningData}
-      Pop $PostSigningData
-    ${Else}
-      ; If we see this value in telemetry, it means that we were expecting the stub installer
-      ; to send telemetry for this installation, but the full installer (also?) sent telemetry
-      StrCpy $PostSigningData "full_installer:unexpected"
-    ${EndIf}
-  ${Else}
-    StrCpy $PostSigningData "msi:none"
-  ${EndIf}
-
   ; Adds a pinned Task Bar shortcut (see MigrateTaskBarShortcut for details).
   ${MigrateTaskBarShortcut} "$AddTaskbarSC"
 
@@ -852,15 +829,8 @@ Section "-InstallEndCleanup"
     ${EndIf}
   ${EndIf}
 
-  Call WriteInstallationTelemetryData
-
+  Call WriteInstallationType
   StrCpy $InstallResult "success"
-
-  ; When we're using the GUI, .onGUIEnd sends the ping, but of course that isn't
-  ; invoked when we're running silently.
-  ${If} ${Silent}
-    Call SendPingIfApplicable
-  ${EndIf}
 SectionEnd
 
 ################################################################################
@@ -1026,106 +996,25 @@ Function LaunchAppFromElevatedProcess
   ${EndIf}
 FunctionEnd
 
-; Send a telemetry ping to the server if needed.
-;
-; We do _not_ want to send the ping if we were launched by the stub installer,
-; since we'd be double-counting the number of installations. The stub installer
-; is repsonsible for sending the ping in that case.
-Function SendPingIfApplicable
-  ClearErrors
-  ${GetParameters} $0
-  ${GetOptions} $0 "/LaunchedFromStub" $0
-  ${If} ${Errors}
-    GetFunctionAddress $0 PrepareFullInstallPing
-    Push $0
-    Call SendTelemetryPing
-  ${EndIf}
-FunctionEnd
-
-; Record data about this installation for use in in-app Telemetry pings.
-;
-; This should be run only after a successful installation, as it will
-; pull data from $INSTDIR\application.ini.
-;
-; Unlike the install ping or post-signing data, which is only sent/written by
-; the full installer when it is not run by the stub (since the stub has more
-; information), this will always be recorded by the full installer, to reduce
-; duplication and ensure consistency.
-;
-; Note: Should be assumed to clobber all $0, $1, etc registers.
+; The desktop launcher update handler reads these two fields.
 !define JSONSet `nsJSON::Set /tree installation_data`
-Function WriteInstallationTelemetryData
+Function WriteInstallationType
   ${JSONSet} /value "{}"
-
-  ReadINIStr $0 "$INSTDIR\application.ini" "App" "Version"
-  ${JSONSet} "version" /value '"$0"'
-  ReadINIStr $0 "$INSTDIR\application.ini" "App" "BuildID"
-  ${JSONSet} "build_id" /value '"$0"'
-
-  ; Check for write access to HKLM, if successful then report this user
-  ; as an (elevated) admin.
-  ClearErrors
-  WriteRegStr HKLM "Software\Mozilla" "${BrandShortName}InstallerTest" \
-                   "Write Test"
-  ${If} ${Errors}
-    StrCpy $1 "false"
-  ${Else}
-    DeleteRegValue HKLM "Software\Mozilla" "${BrandShortName}InstallerTest"
-    StrCpy $1 "true"
-  ${EndIf}
-  ${JSONSet} "admin_user" /value $1
-
-  ; Note: This is not the same as $HadOldInstall, which looks for any install
-  ; in the registry. $InstallExisted is true only if this run of the installer
-  ; is replacing an existing main EXE.
-  ${If} $InstallExisted != ""
-    ${JSONSet} "install_existed" /value $InstallExisted
-  ${EndIf}
-
-  ; Check for top-level profile directory
-  ; Note: This is the same check used to set $HadExistingProfile in stub.nsi
-  ${JSONSet} "profdir_existed" /value $ProfDirExisted
-
   ${GetParameters} $0
+  ClearErrors
   ${GetOptions} $0 "/LaunchedFromStub" $1
   ${IfNot} ${Errors}
     ${JSONSet} "installer_type" /value '"stub"'
   ${Else}
-    ; Not launched from stub
     ${JSONSet} "installer_type" /value '"full"'
-
-    ; Include additional info relevant when the full installer is run directly
-
-    ${If} ${Silent}
-      StrCpy $1 "true"
-    ${Else}
-      StrCpy $1 "false"
-    ${EndIf}
-    ${JSONSet} "silent" /value $1
-
+    ClearErrors
     ${GetOptions} $0 "/LaunchedFromMSI" $1
     ${IfNot} ${Errors}
-      StrCpy $1 "true"
+      ${JSONSet} "from_msi" /value "true"
     ${Else}
-      StrCpy $1 "false"
+      ${JSONSet} "from_msi" /value "false"
     ${EndIf}
-    ${JSONSet} "from_msi" /value $1
-
-    ; NOTE: for non-admin basic installs, or reinstalls, $DefaultInstDir may not
-    ; reflect the actual default path.
-    ${If} $DefaultInstDir == $INSTDIR
-      StrCpy $1 "true"
-    ${Else}
-      StrCpy $1 "false"
-    ${EndIf}
-    ${JSONSet} "default_path" /value $1
   ${EndIf}
-
-  ; Timestamp, to allow app to detect a new install.
-  ; As a 64-bit integer isn't valid JSON, quote as a string.
-  System::Call "kernel32::GetSystemTimeAsFileTime(*l.r0)"
-  ${JSONSet} "install_timestamp" /value '"$0"'
-
   nsJSON::Serialize /tree installation_data /file /unicode "$INSTDIR\installation_telemetry.json"
 FunctionEnd
 !undef JSONSet
@@ -1573,8 +1462,6 @@ Function .onInit
   StrCpy $FinishPhaseEnd 0
   StrCpy $InstallResult "cancel"
   StrCpy $LaunchedNewApp false
-  ; initialize postSigningData to explicitly say that it comes from the full installer
-  StrCpy $PostSigningData "full_installer:unset"
   StrCpy $NotificationHelperStopExitCode "unset"
 
   StrCpy $PageName ""
@@ -1813,5 +1700,4 @@ FunctionEnd
 
 Function .onGUIEnd
   ${OnEndCommon}
-  Call SendPingIfApplicable
 FunctionEnd

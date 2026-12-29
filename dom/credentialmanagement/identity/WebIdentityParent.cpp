@@ -4,8 +4,12 @@
 
 #include "mozilla/dom/WebIdentityParent.h"
 
+#include <utility>
+
 #include "mozilla/Components.h"
+#include "mozilla/ContentPrincipal.h"
 #include "mozilla/IdentityCredentialRequestManager.h"
+#include "mozilla/PermissionManager.h"
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/dom/IdentityNetworkHelpers.h"
 #include "mozilla/dom/NavigatorLogin.h"
@@ -19,17 +23,59 @@
 
 namespace mozilla::dom {
 
-void WebIdentityParent::ActorDestroy(ActorDestroyReason aWhy) {
-  MOZ_ASSERT(NS_IsMainThread());
+void WebIdentityParent::SelectProvider(const nsACString& aConfigURL) {
+  nsCOMPtr<nsIURI> uri;
+  if (NS_SUCCEEDED(NS_NewURI(getter_AddRefs(uri), aConfigURL))) {
+    (void)ContentPrincipal::GenerateOriginNoSuffixFromURI(uri, mProviderOrigin);
+  }
 }
 
-mozilla::ipc::IPCResult WebIdentityParent::RecvRequestCancel() {
-  MOZ_ASSERT(NS_IsMainThread());
+uint64_t WebIdentityParent::OwnStorageGrant(const nsACString& aProviderOrigin,
+                                            const nsACString& aType) {
+  if (!MatchesProvider(aProviderOrigin)) {
+    return 0;
+  }
+  if (!mStorageGrantTypes.Contains(aType)) {
+    mStorageGrantTypes.AppendElement(nsCString(aType));
+  }
+  return mRequestId;
+}
+
+void WebIdentityParent::FinishRequest() {
+  if (!mRequestId) {
+    return;
+  }
+  uint64_t id = std::exchange(mRequestId, 0);
+  auto requester = std::move(mRequester);
+  auto grants = std::move(mStorageGrantTypes);
+  mProviderOrigin.Truncate();
+  IdentityCredentialRequestManager::CancelPopup(id);
+  if (!grants.IsEmpty()) {
+    if (RefPtr<PermissionManager> pm = PermissionManager::GetInstance()) {
+      for (const auto& type : grants) {
+        pm->RemoveGrantForIdentityRequest(requester, type, id);
+      }
+    }
+  }
+}
+
+void WebIdentityParent::ActorDestroy(ActorDestroyReason aWhy) {
+  FinishRequest();
+}
+
+mozilla::ipc::IPCResult WebIdentityParent::RecvRequestCancel(
+    uint64_t aGeneration) {
+  if (mRequestId && mRequestGeneration == aGeneration) {
+    FinishRequest();
+    if (auto* context = MaybeBrowsingContext()) {
+      identity::CloseUserInterface(context);
+    }
+  }
   return IPC_OK();
 }
 
 mozilla::ipc::IPCResult WebIdentityParent::RecvGetIdentityCredential(
-    IdentityCredentialRequestOptions&& aOptions,
+    uint64_t aGeneration, IdentityCredentialRequestOptions&& aOptions,
     const CredentialMediationRequirement& aMediationRequirement,
     bool aHasUserActivation, const GetIdentityCredentialResolver& aResolver) {
   if (!StaticPrefs::dom_security_credentialmanagement_identity_enabled()) {
@@ -38,19 +84,39 @@ mozilla::ipc::IPCResult WebIdentityParent::RecvGetIdentityCredential(
   }
   WindowGlobalParent* manager =
       mozilla::ipc::ActorCast<WindowGlobalParent>(Manager());
-  if (!manager) {
+  if (!manager || !manager->IsCurrentGlobal()) {
     aResolver(NS_ERROR_FAILURE);
     return IPC_OK();
   }
+  if (mRequestId) {
+    aResolver(NS_ERROR_DOM_NOT_ALLOWED_ERR);
+    return IPC_OK();
+  }
+  static uint64_t nextRequestId = 0;
+  const uint64_t id = ++nextRequestId;
+  mRequestId = id;
+  mRequestGeneration = aGeneration;
+  mRequester = manager->DocumentPrincipal();
   identity::GetCredentialInMainProcess(
       manager->DocumentPrincipal(), this, std::move(aOptions),
       aMediationRequirement, aHasUserActivation)
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [aResolver](const IPCIdentityCredential& aResult) {
-            return aResolver(aResult);
+          [self = RefPtr{this}, id,
+           aResolver](const IPCIdentityCredential& aResult) {
+            if (!self->IsCurrentRequest(id)) {
+              aResolver(NS_ERROR_DOM_ABORT_ERR);
+              return;
+            }
+            self->FinishRequest();
+            aResolver(aResult);
           },
-          [aResolver](nsresult aErr) { aResolver(aErr); });
+          [self = RefPtr{this}, id, aResolver](nsresult aErr) {
+            if (self->IsCurrentRequest(id)) {
+              self->FinishRequest();
+            }
+            aResolver(aErr);
+          });
   return IPC_OK();
 }
 
@@ -280,6 +346,7 @@ RefPtr<GetIPCIdentityCredentialPromise> DiscoverFromExternalSourceInMainProcess(
         NS_ERROR_DOM_NOT_ALLOWED_ERR, __func__);
   }
   RefPtr<WebIdentityParent> relyingParty = aRelyingParty;
+  const uint64_t id = relyingParty->RequestId();
 
   RefPtr<GetIPCIdentityCredentialPromise::Private> result =
       new GetIPCIdentityCredentialPromise::Private(__func__);
@@ -291,7 +358,9 @@ RefPtr<GetIPCIdentityCredentialPromise> DiscoverFromExternalSourceInMainProcess(
         getter_AddRefs(timeout),
         [=](auto) {
           result->Reject(NS_ERROR_DOM_NETWORK_ERR, __func__);
-          CloseUserInterface(browsingContext);
+          if (relyingParty->IsCurrentRequest(id)) {
+            CloseUserInterface(browsingContext);
+          }
         },
         StaticPrefs::
             dom_security_credentialmanagement_identity_reject_delay_duration_ms(),
@@ -316,9 +385,13 @@ RefPtr<GetIPCIdentityCredentialPromise> DiscoverFromExternalSourceInMainProcess(
                                  manifestPromises)
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [browsingContext, aOptions](
+          [browsingContext, aOptions, relyingParty, id](
               const GetManifestPromise::AllSettledPromiseType::ResolveValueType&
                   aResults) {
+            if (!relyingParty->IsCurrentRequest(id)) {
+              return GetIdentityProviderRequestOptionsWithManifestPromise::
+                  CreateAndReject(NS_ERROR_DOM_ABORT_ERR, __func__);
+            }
             // Convert the
             // GetManifestPromise::AllSettledPromiseType::ResolveValueType to a
             // Sequence<MozPromise>
@@ -350,12 +423,17 @@ RefPtr<GetIPCIdentityCredentialPromise> DiscoverFromExternalSourceInMainProcess(
           })
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [aMediationRequirement, principal,
-           relyingParty](const IdentityProviderRequestOptionsWithManifest&
-                             providerAndManifest) {
+          [aMediationRequirement, principal, relyingParty,
+           id](const IdentityProviderRequestOptionsWithManifest&
+                   providerAndManifest) {
             IdentityProviderAPIConfig manifest;
             IdentityProviderRequestOptions provider;
             std::tie(provider, manifest) = providerAndManifest;
+            if (!relyingParty->IsCurrentRequest(id)) {
+              return GetIPCIdentityCredentialPromise::CreateAndReject(
+                  NS_ERROR_DOM_ABORT_ERR, __func__);
+            }
+            relyingParty->SelectProvider(provider.mConfigURL);
             return CreateCredentialDuringDiscovery(principal, relyingParty,
                                                    provider, manifest,
                                                    aMediationRequirement);
@@ -478,6 +556,7 @@ RefPtr<GetIPCIdentityCredentialPromise> CreateCredentialDuringDiscovery(
 
   nsCOMPtr<nsIPrincipal> argumentPrincipal = aPrincipal;
   RefPtr<WebIdentityParent> relyingParty(aRelyingParty);
+  const uint64_t id = relyingParty->RequestId();
   RefPtr<CanonicalBrowsingContext> browsingContext(
       aRelyingParty->MaybeBrowsingContext());
   if (!browsingContext) {
@@ -489,10 +568,14 @@ RefPtr<GetIPCIdentityCredentialPromise> CreateCredentialDuringDiscovery(
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
           [argumentPrincipal, browsingContext, aManifest, aMediationRequirement,
-           aProvider](
-              const std::tuple<IdentityProviderAPIConfig,
-                               IdentityProviderAccountList>& promiseResult) {
+           aProvider, relyingParty,
+           id](const std::tuple<IdentityProviderAPIConfig,
+                                IdentityProviderAccountList>& promiseResult) {
             IdentityProviderAPIConfig currentManifest;
+            if (!relyingParty->IsCurrentRequest(id)) {
+              return GetAccountPromise::CreateAndReject(NS_ERROR_DOM_ABORT_ERR,
+                                                        __func__);
+            }
             IdentityProviderAccountList accountList;
             std::tie(currentManifest, accountList) = promiseResult;
             if (!accountList.mAccounts.WasPassed() ||
@@ -585,14 +668,18 @@ RefPtr<GetIPCIdentityCredentialPromise> CreateCredentialDuringDiscovery(
           })
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [argumentPrincipal, aProvider,
-           relyingParty](const std::tuple<IdentityProviderAPIConfig,
-                                          IdentityProviderAccount, const bool>&
-                             promiseResult) {
+          [argumentPrincipal, aProvider, relyingParty,
+           id](const std::tuple<IdentityProviderAPIConfig,
+                                IdentityProviderAccount, const bool>&
+                   promiseResult) {
             IdentityProviderAPIConfig currentManifest;
             IdentityProviderAccount account;
             bool isAutoSelected;
             std::tie(currentManifest, account, isAutoSelected) = promiseResult;
+            if (!relyingParty->IsCurrentRequest(id)) {
+              return GetTokenPromise::CreateAndReject(NS_ERROR_DOM_ABORT_ERR,
+                                                      __func__);
+            }
             return FetchToken(argumentPrincipal, relyingParty, aProvider,
                               currentManifest, account, isAutoSelected);
           },
@@ -601,13 +688,17 @@ RefPtr<GetIPCIdentityCredentialPromise> CreateCredentialDuringDiscovery(
           })
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [argumentPrincipal,
-           aProvider](const std::tuple<nsCString, nsCString, const bool>&
-                          promiseResult) {
+          [argumentPrincipal, aProvider, relyingParty,
+           id](const std::tuple<nsCString, nsCString, const bool>&
+                   promiseResult) {
             nsCString token;
             nsCString accountId;
             bool isAutoSelected;
             std::tie(token, accountId, isAutoSelected) = promiseResult;
+            if (!relyingParty->IsCurrentRequest(id)) {
+              return GetIPCIdentityCredentialPromise::CreateAndReject(
+                  NS_ERROR_DOM_ABORT_ERR, __func__);
+            }
             IPCIdentityCredential credential;
             credential.token() = Some(token);
             credential.id() = NS_ConvertUTF8toUTF16(accountId);
@@ -623,8 +714,10 @@ RefPtr<GetIPCIdentityCredentialPromise> CreateCredentialDuringDiscovery(
             return GetIPCIdentityCredentialPromise::CreateAndResolve(credential,
                                                                      __func__);
           },
-          [browsingContext](nsresult error) {
-            CloseUserInterface(browsingContext);
+          [browsingContext, relyingParty, id](nsresult error) {
+            if (relyingParty->IsCurrentRequest(id)) {
+              CloseUserInterface(browsingContext);
+            }
             return GetIPCIdentityCredentialPromise::CreateAndReject(error,
                                                                     __func__);
           });
@@ -843,12 +936,17 @@ RefPtr<GetTokenPromise> FetchToken(
   bodyValue.Serialize(bodyCString, true);
 
   RefPtr<WebIdentityParent> relyingParty(aRelyingParty);
+  const uint64_t id = relyingParty->RequestId();
   return IdentityNetworkHelpers::FetchTokenHelper(idpURI, bodyCString,
                                                   aPrincipal)
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [aAccount, idpURI, relyingParty,
-           isAutoSelected](const IdentityAssertionResponse& response) {
+          [aAccount, idpURI, relyingParty, isAutoSelected,
+           id](const IdentityAssertionResponse& response) {
+            if (!relyingParty->IsCurrentRequest(id)) {
+              return GetTokenPromise::CreateAndReject(NS_ERROR_DOM_ABORT_ERR,
+                                                      __func__);
+            }
             // If we were provided a token, resolve with it.
             if (response.mToken.WasPassed()) {
               return GetTokenPromise::CreateAndResolve(

@@ -1859,6 +1859,9 @@ static bool ChildFilter(void* context) {
 #endif  // !defined(XP_WIN)
 
 static bool ShouldReport() {
+#ifdef MOZ_BUILD_APP_IS_BROWSER
+  return false;
+#else
   // this environment variable prevents us from launching
   // the crash reporter client
   const char* envvar = PR_GetEnv("MOZ_CRASHREPORTER_NO_REPORT");
@@ -1872,6 +1875,7 @@ static bool ShouldReport() {
   }
 
   return true;
+#endif
 }
 
 static void TerminateHandler() {

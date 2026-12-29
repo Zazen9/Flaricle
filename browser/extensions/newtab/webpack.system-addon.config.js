@@ -30,10 +30,18 @@ const baseConfig = env => ({
         },
       },
       {
-        test: /\.ts$/,
+        test: /\.tsx?$/,
         exclude: /node_modules[\\/]/,
         loader: vendored("babel-loader"),
-        options: { presets: [vendored("@babel/preset-typescript")] },
+        options: {
+          presets: [
+            vendored("@babel/preset-react"),
+            [
+              vendored("@babel/preset-typescript"),
+              { allowDeclareFields: true },
+            ],
+          ],
+        },
       },
       {
         // webpack 5 enforces fully-specified paths for ESM imports; disable for
@@ -44,7 +52,7 @@ const baseConfig = env => ({
     ],
   },
   resolve: {
-    extensions: [".js", ".jsx", ".mjs", ".ts"],
+    extensions: [".js", ".jsx", ".mjs", ".ts", ".tsx"],
     modules: [nodeModules, "."],
   },
   resolveLoader: {
@@ -95,7 +103,7 @@ module.exports = (env = {}) => {
     // Vendor bundle with React
     Object.assign({}, baseConfig(env), {
       name: "vendor",
-      entry: absolute("content-src/vendor.mjs"),
+      entry: absolute("content-src/vendor.ts"),
       output: {
         path: contentPath,
         filename: "vendor.bundle.js",
@@ -117,7 +125,7 @@ module.exports = (env = {}) => {
     // Activity stream bundle (uses vendor as externals)
     Object.assign({}, baseConfig(env), {
       name: "activity-stream",
-      entry: absolute("content-src/activity-stream.jsx"),
+      entry: absolute("content-src/activity-stream.tsx"),
       output: {
         path: contentPath,
         filename: "activity-stream.bundle.js",
@@ -153,6 +161,10 @@ module.exports = (env = {}) => {
         }),
         new ResourceUriPlugin({
           resourcePathRegExes: [
+            [
+              /^resource:\/\/newtab\/lib\/RoutedActions\.mjs$/,
+              absolute("src/RoutedActions.ts"),
+            ],
             [new RegExp("^resource://newtab/"), path.join(__dirname, "./")],
             [
               new RegExp("^resource:///modules/Dedupe.sys.mjs"),

@@ -26,6 +26,7 @@
 #include "mozilla/OriginAttributes.h"
 #include "mozilla/StaticMutex.h"
 #include "mozilla/ThreadBound.h"
+#include "mozilla/TimedStoragePermission.h"
 #include "mozilla/Variant.h"
 #include "mozilla/Vector.h"
 
@@ -74,6 +75,14 @@ class PermissionManager final : public nsIPermissionManager,
 
     int64_t mID;
     int64_t mExpireTime;
+    uint64_t mIdentityRequestId = 0;
+    RefPtr<TimedStoragePermissionWriter> mTimedGrantWriter;
+    TimedStoragePermissionWriter* EnsureTimedGrantWriter() {
+      if (!mTimedGrantWriter) {
+        mTimedGrantWriter = TimedStoragePermissionWriter::Create(mExpireTime);
+      }
+      return mTimedGrantWriter;
+    }
     int64_t mModificationTime;
     uint32_t mType;
     uint32_t mPermission;
@@ -179,6 +188,16 @@ class PermissionManager final : public nsIPermissionManager,
   PermissionManager();
   static already_AddRefed<nsIPermissionManager> GetXPCOMSingleton();
   static already_AddRefed<PermissionManager> GetInstance();
+  nsresult AddStorageGrantForIdentityRequest(nsIPrincipal* aPrincipal,
+                                             const nsACString& aType,
+                                             int64_t aDeadline,
+                                             uint64_t aRequestId);
+  uint64_t GetTimedGrantGeneration(
+      nsIPrincipal* aPrincipal, const nsACString& aType, int64_t aDeadline,
+      mozilla::ipc::ReadOnlySharedMemoryHandle* aHandle = nullptr);
+  void RemoveGrantForIdentityRequest(nsIPrincipal* aPrincipal,
+                                     const nsACString& aType,
+                                     uint64_t aRequestId);
 
   // Record a user interaction for permission expiry tracking.
   // Handles content/parent process IPC branching internally.
@@ -585,8 +604,8 @@ class PermissionManager final : public nsIPermissionManager,
                        DBOperationType aDBOperation,
                        const nsACString* aOriginString = nullptr,
                        const bool aAllowPersistInPrivateBrowsing = false,
-                       const bool aStoreUnknownAction = false)
-      MOZ_REQUIRES(mMonitor);
+                       const bool aStoreUnknownAction = false,
+                       uint64_t aIdentityRequestId = 0) MOZ_REQUIRES(mMonitor);
 
   void MaybeAddReadEntryFromMigration(const nsACString& aOrigin,
                                       const nsCString& aType,

@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "mozilla/dom/WindowContext.h"
+
+#include "prtime.h"
 #include "mozilla/dom/WindowGlobalActorsBinding.h"
 #include "mozilla/dom/WindowGlobalChild.h"
 #include "mozilla/dom/WindowGlobalParent.h"
@@ -65,6 +67,18 @@ BrowsingContextGroup* WindowContext::Group() const {
 WindowGlobalParent* WindowContext::Canonical() {
   MOZ_RELEASE_ASSERT(XRE_IsParentProcess());
   return WindowGlobalParent::Cast(this);
+}
+
+bool WindowContext::UsingStorageAccess() const {
+  return GetUsingStorageAccess() && !StoragePermissionExpired();
+}
+
+bool WindowContext::StoragePermissionExpired() const {
+  const int64_t deadline = GetStoragePermissionDeadline();
+  return (deadline && (deadline <= PR_Now() / PR_USEC_PER_MSEC ||
+                       (IsInProcess() && XRE_IsContentProcess() &&
+                        !mTimedDocumentGrant))) ||
+         (mTimedDocumentGrant && !mTimedDocumentGrant->IsActive());
 }
 
 bool WindowContext::IsCurrent() const {

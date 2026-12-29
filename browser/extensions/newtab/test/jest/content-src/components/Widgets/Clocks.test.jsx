@@ -12,11 +12,11 @@ import { isValidPaletteName } from "content-src/components/Widgets/Clocks/Clocks
 import {
   CLOCK_CITIES,
   clockCityFluentId,
-} from "content-src/components/Widgets/Clocks/ClockCityRegistry.mjs";
+} from "content-src/components/Widgets/Clocks/ClockCityRegistry";
 
-jest.mock("content-src/components/Widgets/Clocks/ClocksHelpers.mjs", () => ({
+jest.mock("content-src/components/Widgets/Clocks/ClocksHelpers", () => ({
   ...jest.requireActual(
-    "content-src/components/Widgets/Clocks/ClocksHelpers.mjs"
+    "content-src/components/Widgets/Clocks/ClocksHelpers"
   ),
   getRandomLabelColor: jest.fn().mockReturnValue("cyan"),
 }));

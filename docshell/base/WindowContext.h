@@ -6,6 +6,7 @@
 #define mozilla_dom_WindowContext_h
 
 #include "mozilla/PermissionDelegateHandler.h"
+#include "mozilla/TimedStoragePermission.h"
 #include "mozilla/WeakPtr.h"
 #include "mozilla/Span.h"
 #include "mozilla/dom/MaybeDiscarded.h"
@@ -55,6 +56,7 @@ class BrowsingContextGroup;
   /* Whether this window is using its unpartitioned cookies due to             \
    * the Storage Access API */                                                 \
   FIELD(UsingStorageAccess, bool, {.mCanSet = CanSet::OwnerOnly})              \
+  FIELD(StoragePermissionDeadline, int64_t, {.mCanSet = CanSet::OwnerOnly})    \
   FIELD(ShouldResistFingerprinting, bool, {.mCanSet = CanSet::OwnerOnly})      \
   FIELD(OverriddenFingerprintingSettings, Maybe<RFPTargetSet>,                 \
         {.mCanSet = CanSet::OwnerOnly})                                        \
@@ -155,7 +157,14 @@ class WindowContext : public nsISupports, public nsWrapperCache {
     return GetShouldResistFingerprinting();
   }
 
-  bool UsingStorageAccess() const { return GetUsingStorageAccess(); }
+  bool UsingStorageAccess() const;
+  bool StoragePermissionExpired() const;
+  TimedStoragePermissionReader* TimedDocumentGrant() const {
+    return mTimedDocumentGrant;
+  }
+  void SetTimedDocumentGrant(TimedStoragePermissionReader* aGrant) {
+    mTimedDocumentGrant = aGrant;
+  }
 
   already_AddRefed<nsIRFPTargetSetIDL>
   GetOverriddenFingerprintingSettingsWebIDL() const;
@@ -284,6 +293,8 @@ class WindowContext : public nsISupports, public nsWrapperCache {
   virtual void Init();
 
  private:
+  RefPtr<TimedStoragePermissionReader> mTimedDocumentGrant;
+
   friend class BrowsingContext;
   friend class WindowGlobalChild;
   friend class WindowGlobalActor;

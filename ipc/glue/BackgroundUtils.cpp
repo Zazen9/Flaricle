@@ -542,9 +542,10 @@ nsresult LoadInfoToLoadInfoArgs(nsILoadInfo* aLoadInfo,
       requestMode, aLoadInfo->GetIsFromProcessingFrameAttributes(),
       aLoadInfo->GetIsMediaRequest(), cookieJarSettingsArgs,
       aLoadInfo->GetRequestBlockingReason(), maybePolicyContainerToInherit,
-      aLoadInfo->GetStoragePermission(), aLoadInfo->GetParentIpAddressSpace(),
-      aLoadInfo->GetIpAddressSpace(), overriddenFingerprintingSettingsArg,
-      aLoadInfo->GetIsMetaRefresh(),
+      aLoadInfo->GetStoragePermission(),
+      aLoadInfo->GetStoragePermissionDeadline(),
+      aLoadInfo->GetParentIpAddressSpace(), aLoadInfo->GetIpAddressSpace(),
+      overriddenFingerprintingSettingsArg, aLoadInfo->GetIsMetaRefresh(),
       aLoadInfo->GetActivatedFromNavigationalPrefetch(),
       aLoadInfo->GetNavigationalPrefetchHadNetworkTransfer(),
       aLoadInfo->GetPrefetchCandidateMatched(),
@@ -865,6 +866,7 @@ void LoadInfoToParentLoadInfoForwarder(
       aLoadInfo->GetDocumentHasUserInteracted(), cookieJarSettingsArgs,
       aLoadInfo->GetContainerPermissionsPolicyInfo(),
       aLoadInfo->GetRequestBlockingReason(), aLoadInfo->GetStoragePermission(),
+      aLoadInfo->GetStoragePermissionDeadline(),
       overriddenFingerprintingSettingsArg, aLoadInfo->GetIsMetaRefresh(),
       isThirdPartyContextToTopWindow, aLoadInfo->GetIsInThirdPartyContext(),
       aLoadInfo->GetIsOn3PCBExceptionList(), unstrippedURI,
@@ -956,6 +958,9 @@ nsresult MergeParentLoadInfoForwarder(
   }
 
   rv = aLoadInfo->SetStoragePermission(aForwarderArgs.storagePermission());
+  NS_ENSURE_SUCCESS(rv, rv);
+  rv = aLoadInfo->SetStoragePermissionDeadline(
+      aForwarderArgs.storagePermissionDeadline());
   NS_ENSURE_SUCCESS(rv, rv);
 
   rv = aLoadInfo->SetIsMetaRefresh(aForwarderArgs.isMetaRefresh());

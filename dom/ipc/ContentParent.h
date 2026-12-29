@@ -1247,7 +1247,8 @@ class ContentParent final : public PContentParent,
       const Maybe<
           ContentBlockingNotifier::StorageAccessPermissionGrantedReason>&
           aReason,
-      const bool& aFrameOnly,
+      const bool& aFrameOnly, uint64_t aIdentityRequestId,
+      uint64_t aFrameWindowId,
       StorageAccessPermissionGrantedForOriginResolver&& aResolver);
 
   mozilla::ipc::IPCResult RecvCompleteAllowAccessFor(

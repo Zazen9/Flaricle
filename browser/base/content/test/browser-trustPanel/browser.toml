@@ -37,6 +37,8 @@ support-files = [
   "navigation.sjs",
 ]
 
+["browser_trust_panel_login.js"]
+
 ["browser_trust_panel_pages.js"]
 https_first_disabled = true
 

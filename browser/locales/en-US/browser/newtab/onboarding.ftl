@@ -763,3 +763,11 @@ hnt-card-extensions-primary-button = Explore
 # rather than simply doing what everyone else does.
 hnt-card-last-card-header-start = All set. Go do your thing.
 hnt-card-last-card-header-end = Tracking protection is on.
+
+## Optional extensions
+
+flaricle-onboarding-extensions-title = Explore optional extensions
+flaricle-onboarding-extensions-description = Choose which listings to open in new tabs. You can review permissions and decide whether to install each extension there.
+flaricle-onboarding-bitwarden = Bitwarden Password Manager
+flaricle-onboarding-adguard = AdGuard AdBlocker
+flaricle-onboarding-extensions-review = Open selected listings

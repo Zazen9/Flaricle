@@ -33,6 +33,8 @@ skip-if = [
 
 ["browser_aboutwelcome_embedded_browser.js"]
 
+["browser_aboutwelcome_flaricle_extensions.js"]
+
 ["browser_aboutwelcome_fxa_signin_flow.js"]
 
 ["browser_aboutwelcome_glean.js"]

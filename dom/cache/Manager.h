@@ -34,7 +34,7 @@ namespace cache {
 
 class CacheOpArgs;
 class CacheOpResult;
-class CacheRequestResponse;
+class CachePutAllArgs;
 class Context;
 class ManagerId;
 struct SavedRequest;
@@ -184,8 +184,7 @@ class Manager final : public SafeRefCounted<Manager>, public Stringifyable {
   void ExecuteCacheOp(Listener* aListener, CacheId aCacheId,
                       const CacheOpArgs& aOpArgs);
   void ExecutePutAll(
-      Listener* aListener, CacheId aCacheId,
-      const nsTArray<CacheRequestResponse>& aPutList,
+      Listener* aListener, CacheId aCacheId, const CachePutAllArgs& aArgs,
       const nsTArray<nsCOMPtr<nsIInputStream>>& aRequestStreamList,
       const nsTArray<nsCOMPtr<nsIInputStream>>& aResponseStreamList);
 

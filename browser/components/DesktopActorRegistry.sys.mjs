@@ -79,6 +79,17 @@ let JSPROCESSACTORS = {
  * available at https://source.firefox.dev/docs/dom/ipc/jsactors.html
  */
 let JSWINDOWACTORS = {
+  FlariclePagePrompts: {
+    child: {
+      esModuleURI: "resource:///actors/FlariclePagePromptsChild.sys.mjs",
+      events: { DOMContentLoaded: {}, pageshow: {}, pagehide: {} },
+    },
+    allFrames: true,
+    matches: ["http://*/*", "https://*/*"],
+    enablePreference: "browser.flaricle.pagePrompts.enabled",
+    safeForUntrustedWebProcess: true,
+  },
+
   FlaricleDarkPage: {
     child: {
       esModuleURI: "resource:///actors/FlaricleDarkPageChild.sys.mjs",

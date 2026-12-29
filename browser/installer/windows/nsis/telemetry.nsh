@@ -31,28 +31,6 @@ Function GenerateUUID_dontcall
   Exch $0
 FunctionEnd
 
-; Sends a ping to the telemetry server with the provided additional data. This
-; is used in the full and stub installers.
-;
-; Takes on the stack, an address (from GetFunctionAddress) that provides
-; additional information specific to the type of installer. The callback should
-; use lines like
-;
-;   nsJSON::Set /tree ping "Data" <key> /value <value>
-;
-; to set the additional data. It should keep registers intact!
-;
-; Note that this only runs from the full installer if the stub installer was
-; not used. It also isn't directly tested, since it sends the HTTP request;
-; prefer putting logic into a Prepare...Ping function.
-Function SendTelemetryPing
-  Call PrepareTelemetryPing
-
-  ; Send the ping request. This call will block until a response is received,
-  ; but we shouldn't have any windows still open, so we won't jank anything.
-  nsJSON::Set /http ping
-FunctionEnd
-
 ; Fills in the telemetry ping with baseline values common to the full and stub
 ; installers. Add new entries here if they're relevant for stub and full
 ; installations.

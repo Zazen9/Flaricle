@@ -47,6 +47,7 @@ UNIFIED_SOURCES += [
     "TestStandardURL.cpp",
     "TestStorageAccessHeader.cpp",
     "TestSyncStreamListener.cpp",
+    "TestTimedStoragePermission.cpp",
     "TestUDPSocket.cpp",
     "TestURIMutator.cpp",
     "TestUriTemplate.cpp",

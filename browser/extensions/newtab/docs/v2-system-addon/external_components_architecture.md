@@ -68,7 +68,7 @@ Redux Store (ExternalComponents state)
 
 ### 3. ExternalComponentWrapper
 
-**Location**: `browser/extensions/newtab/content-src/components/ExternalComponentWrapper/ExternalComponentWrapper.jsx`
+**Location**: `browser/extensions/newtab/content-src/components/ExternalComponentWrapper/ExternalComponentWrapper.tsx`
 
 A React component that loads and renders external custom elements.
 

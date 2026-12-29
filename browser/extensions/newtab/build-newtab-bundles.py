@@ -11,7 +11,7 @@ import buildconfig
 from mozbuild.nodeutil import find_node_executable
 from mozbuild.util import FileAvoidWrite
 
-HASHED_EXTENSIONS = (".jsx", ".js", ".mjs", ".ts", ".scss")
+HASHED_EXTENSIONS = (".jsx", ".js", ".mjs", ".ts", ".tsx", ".scss")
 
 
 def _newtab_dir():
@@ -56,6 +56,7 @@ def _reported_inputs(objdir):
 def _declared_inputs(newtab_dir):
     inputs = {
         os.path.abspath(__file__),
+        os.path.join(newtab_dir, "src", "RoutedActions.ts"),
         os.path.join(newtab_dir, "package.json"),
         os.path.join(newtab_dir, "webpack.system-addon.config.js"),
         os.path.join(buildconfig.topsrcdir, "browser", "tools", "mozsrcUriPlugin.js"),

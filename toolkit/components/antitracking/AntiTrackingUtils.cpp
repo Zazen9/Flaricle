@@ -20,6 +20,7 @@
 #include "mozilla/net/NeckoChannelParams.h"
 #include "mozilla/PermissionManager.h"
 #include "mozilla/StaticPrefs_privacy.h"
+#include "prtime.h"
 #include "mozIThirdPartyUtil.h"
 #include "nsGlobalWindowInner.h"
 #include "nsHttpChannel.h"
@@ -303,29 +304,31 @@ bool AntiTrackingUtils::CheckStoragePermission(nsIPrincipal* aPrincipal,
       }
 
       nsAutoCString permissionType;
-      if (NS_SUCCEEDED(permission->GetType(permissionType)) &&
+      if (NS_FAILED(permission->GetType(permissionType)) ||
           permissionType != aType) {
         LOG(("Non-matching permission type: %s", aType.get()));
         continue;
       }
 
       uint32_t capability = 0;
-      if (NS_SUCCEEDED(permission->GetCapability(&capability)) &&
+      if (NS_FAILED(permission->GetCapability(&capability)) ||
           capability != nsIPermissionManager::ALLOW_ACTION) {
         LOG(("Non-matching permission capability: %d", capability));
         continue;
       }
 
       uint32_t expirationType = 0;
-      if (NS_SUCCEEDED(permission->GetExpireType(&expirationType)) &&
+      if (NS_FAILED(permission->GetExpireType(&expirationType)) ||
           expirationType != nsIPermissionManager::EXPIRE_SESSION) {
         LOG(("Non-matching permission expiration type: %d", expirationType));
         continue;
       }
 
       int64_t expirationTime = 0;
-      if (NS_SUCCEEDED(permission->GetExpireTime(&expirationTime)) &&
-          expirationTime != 0) {
+      if (NS_FAILED(permission->GetExpireTime(&expirationTime)) ||
+          (expirationTime != 0 &&
+           (!StaticPrefs::privacy_restrict3rdpartystorage_session_grant_limit() ||
+            expirationTime <= PR_Now() / PR_USEC_PER_MSEC))) {
         LOG(("Non-matching permission expiration time: %" PRId64,
              expirationTime));
         continue;
@@ -361,9 +364,34 @@ bool AntiTrackingUtils::CheckStoragePermission(nsIPrincipal* aPrincipal,
   return true;
 }
 
+static void GetSessionDeadline(nsIPrincipal* aPrincipal,
+                               const nsACString& aType, int64_t* aDeadline) {
+  if (!aDeadline ||
+      !StaticPrefs::privacy_restrict3rdpartystorage_session_grant_limit()) {
+    return;
+  }
+  RefPtr<PermissionManager> manager = PermissionManager::GetInstance();
+  nsCOMPtr<nsIPermission> permission;
+  *aDeadline = -1;
+  uint32_t expireType;
+  if (manager && NS_SUCCEEDED(manager->GetPermissionObject(
+                    aPrincipal, aType, false, getter_AddRefs(permission))) &&
+      permission && NS_SUCCEEDED(permission->GetExpireType(&expireType))) {
+    if (expireType == nsIPermissionManager::EXPIRE_SESSION) {
+      (void)permission->GetExpireTime(aDeadline);
+    } else {
+      *aDeadline = 0;
+    }
+  }
+}
+
 /* static */
 nsresult AntiTrackingUtils::TestStoragePermissionInParent(
-    nsIPrincipal* aTopPrincipal, nsIPrincipal* aPrincipal, uint32_t* aResult) {
+    nsIPrincipal* aTopPrincipal, nsIPrincipal* aPrincipal, uint32_t* aResult,
+    int64_t* aDeadline) {
+  if (aDeadline) {
+    *aDeadline = 0;
+  }
   NS_ENSURE_ARG(aResult);
   *aResult = nsIPermissionManager::UNKNOWN_ACTION;
   NS_ENSURE_ARG(aTopPrincipal);
@@ -391,6 +419,9 @@ nsresult AntiTrackingUtils::TestStoragePermissionInParent(
   NS_ENSURE_SUCCESS(rv, rv);
 
   if (access != nsIPermissionManager::UNKNOWN_ACTION) {
+    if (access == nsIPermissionManager::ALLOW_ACTION) {
+      GetSessionDeadline(aTopPrincipal, requestPermissionKey, aDeadline);
+    }
     *aResult = access;
     return NS_OK;
   }
@@ -400,13 +431,113 @@ nsresult AntiTrackingUtils::TestStoragePermissionInParent(
       aTopPrincipal, requestFramePermissionKey, &frameAccess);
   NS_ENSURE_SUCCESS(rv, rv);
 
+  if (frameAccess == nsIPermissionManager::ALLOW_ACTION) {
+    GetSessionDeadline(aTopPrincipal, requestFramePermissionKey, aDeadline);
+  }
   *aResult = frameAccess;
   return NS_OK;
 }
 
 /* static */
+bool AntiTrackingUtils::HasActiveStoragePermission(nsILoadInfo* aLoadInfo) {
+  auto state = aLoadInfo->GetStoragePermission();
+  if (state == nsILoadInfo::StoragePermissionAllowListed) {
+    return true;
+  }
+  int64_t deadline = aLoadInfo->GetStoragePermissionDeadline();
+  if (state != nsILoadInfo::HasStoragePermission || !deadline) {
+    return state == nsILoadInfo::HasStoragePermission;
+  }
+  if (deadline <= PR_Now() / PR_USEC_PER_MSEC) {
+    return false;
+  }
+  if (XRE_IsParentProcess()) {
+    return true;
+  }
+  auto* grant = static_cast<net::LoadInfo*>(aLoadInfo)->TimedDocumentGrant();
+  return grant && grant->IsActive();
+}
+
+static uint64_t TimedDocumentGrantGeneration(
+    nsIChannel* aChannel, int64_t aDeadline,
+    mozilla::ipc::ReadOnlySharedMemoryHandle* aHandle = nullptr) {
+  nsCOMPtr<nsILoadInfo> loadInfo = aChannel->LoadInfo();
+  RefPtr<BrowsingContext> target;
+  nsCOMPtr<nsIURI> uri;
+  if (aDeadline <= PR_Now() / PR_USEC_PER_MSEC ||
+      NS_FAILED(loadInfo->GetTargetBrowsingContext(getter_AddRefs(target))) ||
+      !target || NS_FAILED(aChannel->GetURI(getter_AddRefs(uri))) || !uri) {
+    return 0;
+  }
+
+  RefPtr<WindowGlobalParent> top = WindowGlobalParent::GetByInnerWindowId(
+      target->Top()->GetCurrentInnerWindowId());
+  nsCOMPtr<nsIPrincipal> provider = BasePrincipal::CreateContentPrincipal(
+      uri, loadInfo->GetOriginAttributes());
+  RefPtr<PermissionManager> manager = PermissionManager::GetInstance();
+  nsAutoCString type;
+  if (!top || !manager || !provider ||
+      !AntiTrackingUtils::CreateStoragePermissionKey(provider, type)) {
+    return 0;
+  }
+  uint64_t generation = manager->GetTimedGrantGeneration(
+      top->DocumentPrincipal(), type, aDeadline, aHandle);
+  if (generation) {
+    return generation;
+  }
+  nsAutoCString frameType;
+  if (!AntiTrackingUtils::CreateStorageFramePermissionKey(provider,
+                                                          frameType)) {
+    return 0;
+  }
+  return manager->GetTimedGrantGeneration(top->DocumentPrincipal(), frameType,
+                                          aDeadline, aHandle);
+}
+
+static void CaptureTimedDocumentGrant(nsIChannel* aChannel, int64_t aDeadline) {
+  nsCOMPtr<nsILoadInfo> loadInfo = aChannel->LoadInfo();
+  if (aDeadline &&
+      loadInfo->GetExternalContentPolicyType() ==
+          ExtContentPolicy::TYPE_SUBDOCUMENT &&
+      loadInfo->GetStoragePermission() == nsILoadInfo::HasStoragePermission) {
+    static_cast<net::LoadInfo*>(loadInfo.get())
+        ->SetTimedDocumentGrantGeneration(
+            TimedDocumentGrantGeneration(aChannel, aDeadline));
+  }
+}
+
+/* static */
+mozilla::ipc::ReadOnlySharedMemoryHandle
+AntiTrackingUtils::RevalidateTimedDocumentGrant(
+    nsIChannel* aChannel, nsILoadInfo* aRedirectLoadInfo) {
+  MOZ_ASSERT(XRE_IsParentProcess());
+  int64_t deadline = aRedirectLoadInfo->GetStoragePermissionDeadline();
+  if (!deadline || aRedirectLoadInfo->GetStoragePermission() !=
+                       nsILoadInfo::HasStoragePermission) {
+    return {};
+  }
+  nsCOMPtr<nsILoadInfo> loadInfo = aChannel->LoadInfo();
+  uint64_t generation = static_cast<net::LoadInfo*>(loadInfo.get())
+                            ->TimedDocumentGrantGeneration();
+  mozilla::ipc::ReadOnlySharedMemoryHandle handle;
+  if (generation &&
+      generation == TimedDocumentGrantGeneration(aChannel, deadline, &handle) &&
+      handle) {
+    return handle;
+  }
+
+  aRedirectLoadInfo->SetStoragePermission(nsILoadInfo::NoStoragePermission);
+  aRedirectLoadInfo->SetStoragePermissionDeadline(0);
+  return {};
+}
+
+/* static */
 nsILoadInfo::StoragePermissionState
-AntiTrackingUtils::GetStoragePermissionStateInParent(nsIChannel* aChannel) {
+AntiTrackingUtils::GetStoragePermissionStateInParent(nsIChannel* aChannel,
+                                                     int64_t* aDeadline) {
+  if (aDeadline) {
+    *aDeadline = 0;
+  }
   MOZ_ASSERT(aChannel);
   MOZ_DIAGNOSTIC_ASSERT(XRE_IsParentProcess());
 
@@ -529,6 +660,7 @@ AntiTrackingUtils::GetStoragePermissionStateInParent(nsIChannel* aChannel) {
 
   if (AntiTrackingUtils::CheckStoragePermission(
           targetPrincipal, type, NS_UsePrivateBrowsing(aChannel))) {
+    GetSessionDeadline(targetPrincipal, type, aDeadline);
     return nsILoadInfo::HasStoragePermission;
   }
 
@@ -569,6 +701,7 @@ AntiTrackingUtils::GetStoragePermissionStateInParent(nsIChannel* aChannel) {
     }
     RefPtr<net::HttpBaseChannel> httpChannel = do_QueryObject(aChannel);
     bool crossSiteInitiated = false;
+    int64_t inheritedDeadline = 0;
     bool triggeringWindowHasStorageAccess = false;
     if (bc && bc->GetParent()->GetCurrentWindowContext()) {
       RefPtr<WindowGlobalParent> triggeringWGP =
@@ -580,13 +713,19 @@ AntiTrackingUtils::GetStoragePermissionStateInParent(nsIChannel* aChannel) {
           crossSiteInitiated = false;
         }
         triggeringWindowHasStorageAccess =
-            triggeringWGP->GetUsingStorageAccess();
+            triggeringWGP->UsingStorageAccess();
+        if (triggeringWindowHasStorageAccess && aDeadline) {
+          inheritedDeadline = triggeringWGP->GetStoragePermissionDeadline();
+        }
       }
     }
 
     if (!crossSiteInitiated && triggeringWindowHasStorageAccess &&
         trackingPrincipal->Equals(framePrincipal) && httpChannel &&
         !httpChannel->HasRedirectTaintedOrigin()) {
+      if (aDeadline) {
+        *aDeadline = inheritedDeadline;
+      }
       return nsILoadInfo::HasStoragePermission;
     }
   } else if (!bc->IsTop()) {
@@ -594,7 +733,10 @@ AntiTrackingUtils::GetStoragePermissionStateInParent(nsIChannel* aChannel) {
     // and that the resource being loaded is same-site to the page.
     bool isThirdParty = true;
     nsresult rv = framePrincipal->IsThirdPartyURI(trackingURI, &isThirdParty);
-    if (NS_SUCCEEDED(rv) && wc->GetUsingStorageAccess() && !isThirdParty) {
+    if (NS_SUCCEEDED(rv) && wc->UsingStorageAccess() && !isThirdParty) {
+      if (aDeadline) {
+        *aDeadline = wc->GetStoragePermissionDeadline();
+      }
       return nsILoadInfo::HasStoragePermission;
     }
   }
@@ -612,7 +754,7 @@ AntiTrackingUtils::GetStoragePermissionStateInParent(nsIChannel* aChannel) {
   // activate Storage-Access with Storage-Access-Headers.
   uint32_t result = 0;
   rv = AntiTrackingUtils::TestStoragePermissionInParent(
-      targetPrincipal, trackingPrincipal, &result);
+      targetPrincipal, trackingPrincipal, &result, aDeadline);
   if (NS_WARN_IF(NS_FAILED(rv))) {
     return nsILoadInfo::NoStoragePermission;
   }
@@ -666,7 +808,8 @@ nsresult AntiTrackingUtils::ActivateStoragePermissionStateInParent(
   NS_ENSURE_ARG_POINTER(aChannel);
   MOZ_DIAGNOSTIC_ASSERT(XRE_IsParentProcess());
 
-  if (GetStoragePermissionStateInParent(aChannel) !=
+  int64_t deadline;
+  if (GetStoragePermissionStateInParent(aChannel, &deadline) !=
       nsILoadInfo::InactiveStoragePermission) {
     return NS_ERROR_FAILURE;
   }
@@ -685,7 +828,9 @@ nsresult AntiTrackingUtils::ActivateStoragePermissionStateInParent(
 #endif
 
   // Allow accessing unpartitioned cookies
+  MOZ_TRY(loadInfo->SetStoragePermissionDeadline(deadline));
   MOZ_TRY(loadInfo->SetStoragePermission(nsILoadInfo::HasStoragePermission));
+  CaptureTimedDocumentGrant(aChannel, deadline);
   return NS_OK;
 }
 
@@ -1316,8 +1461,12 @@ void AntiTrackingUtils::UpdateAntiTrackingInfoForChannel(nsIChannel* aChannel) {
 
   nsCOMPtr<nsILoadInfo> loadInfo = aChannel->LoadInfo();
 
+  int64_t deadline;
   (void)loadInfo->SetStoragePermission(
-      AntiTrackingUtils::GetStoragePermissionStateInParent(aChannel));
+      AntiTrackingUtils::GetStoragePermissionStateInParent(aChannel,
+                                                           &deadline));
+  (void)loadInfo->SetStoragePermissionDeadline(deadline);
+  CaptureTimedDocumentGrant(aChannel, deadline);
 
   // Note that we need to put this after computing the IsThirdPartyToTopWindow
   // flag because it will be used when getting the granular fingerprinting

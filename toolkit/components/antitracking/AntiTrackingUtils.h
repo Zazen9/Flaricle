@@ -7,6 +7,7 @@
 
 #include "mozilla/AlreadyAddRefed.h"
 #include "mozilla/Maybe.h"
+#include "mozilla/ipc/SharedMemoryHandle.h"
 #include "nsStringFwd.h"
 #include "ContentBlockingNotifier.h"
 
@@ -75,7 +76,8 @@ class AntiTrackingUtils final {
   // with secondary key for embedee aPrincipal.
   static nsresult TestStoragePermissionInParent(nsIPrincipal* aTopPrincipal,
                                                 nsIPrincipal* aPrincipal,
-                                                uint32_t* aResult);
+                                                uint32_t* aResult,
+                                                int64_t* aDeadline = nullptr);
 
   // Returns the storage permission state for the given channel. And this is
   // meant to be called in the parent process. This only reflects the fact that
@@ -84,7 +86,12 @@ class AntiTrackingUtils final {
   // nsILoadInfo::HasStoragePermission even for a nested iframe that has storage
   // permission.
   static nsILoadInfo::StoragePermissionState GetStoragePermissionStateInParent(
-      nsIChannel* aChannel);
+      nsIChannel* aChannel, int64_t* aDeadline = nullptr);
+
+  static bool HasActiveStoragePermission(nsILoadInfo* aLoadInfo);
+
+  static mozilla::ipc::ReadOnlySharedMemoryHandle RevalidateTimedDocumentGrant(
+      nsIChannel* aChannel, nsILoadInfo* aRedirectLoadInfo);
 
   // Upgrades the storage permission state from inactive to active. Used in
   // Storage-Access-Headers

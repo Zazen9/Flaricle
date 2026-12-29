@@ -12,88 +12,22 @@ async function cleanup() {
   await clearSiteTestData();
 }
 
-function getExpectedExpiredDaysFromPref(pref) {
-  let expiredSecond = Services.prefs.getIntPref(pref);
-
-  // This is unlikely to happen, but just in case.
-  if (expiredSecond <= 0) {
-    return 0;
-  }
-
-  // We need to subtract one second from the expect expired second because there
-  // will be a short delay between the time we add the permission and the time
-  // we record the telemetry. Subtracting one can help us to get the correct
-  // expected expired days.
-  //
-  // Note that 86400 is seconds in one day.
-  return Math.trunc((expiredSecond - 1) / 86400);
-}
-
-async function testTelemetry(
-  aExpectedCnt,
-  aExpectedCntTracker,
-  aLabel,
-  aExpectedIdx
-) {
-  info("Trigger the 'idle-daily' to trigger the telemetry probe.");
-  // Synthesis a fake 'idle-daily' notification to the content blocking
-  // telemetry service.
-  let cbts = Cc["@mozilla.org/content-blocking-telemetry-service;1"].getService(
-    Ci.nsIObserver
+async function checkGrantMetricsAbsent() {
+  await Services.fog.testFlushAllChildren();
+  Assert.deepEqual(
+    Glean.contentblocking.storageAccessGrantedCount.testGetValue() ?? {},
+    {},
+    "Granting storage access records no counters"
   );
-  cbts.observe(null, "idle-daily", null);
-
-  let storageAccessGrantedValue;
-
-  // Wait until the telemetry probe appears.
-  await TestUtils.waitForCondition(async () => {
-    await Services.fog.testFlushAllChildren();
-
-    storageAccessGrantedValue =
-      Glean.contentblocking.storageAccessGrantedCount.testGetValue();
-
-    return (
-      !!storageAccessGrantedValue &&
-      storageAccessGrantedValue.StorageGranted == aExpectedCnt &&
-      storageAccessGrantedValue.StorageGranted_CT == aExpectedCntTracker
-    );
-  });
-
-  is(
-    storageAccessGrantedValue.StorageGranted,
-    aExpectedCnt,
-    "There should be expected storage access granted count in telemetry."
+  Assert.deepEqual(
+    Glean.dom.storageAccessApiUi.testGetValue() ?? {},
+    {},
+    "The storage access prompt records no decisions"
   );
-  is(
-    storageAccessGrantedValue[aLabel],
-    1,
-    "There should be one reason count in telemetry."
+  ok(
+    !("@mozilla.org/content-blocking-telemetry-service;1" in Cc),
+    "The daily storage permission reporting service is absent"
   );
-
-  is(
-    storageAccessGrantedValue.StorageGranted_CT,
-    aExpectedCntTracker,
-    "There should be expected storage access granted count in telemetry."
-  );
-  is(
-    storageAccessGrantedValue[aLabel + "_CT"],
-    1,
-    "There should be one reason count in telemetry."
-  );
-
-  // The metric is a linear custom distribution over 0..60 with a bucket per
-  // day, so the expected day count is also its bucket.
-  let remainingDays =
-    Glean.contentblocking.storageAccessRemainingDays.testGetValue();
-  is(
-    remainingDays?.values[aExpectedIdx] ?? 0,
-    1,
-    "There should be one sample for the expected remaining days."
-  );
-
-  // Clear telemetry probes
-  clearTelemetry();
-  await cleanup();
 }
 
 add_setup(async function () {
@@ -106,11 +40,6 @@ add_setup(async function () {
         "privacy.restrict3rdpartystorage.userInteractionRequiredForHosts",
         "tracking.example.com,tracking.example.org",
       ],
-      // Explicity set the expiration time to 29 days to avoid an intermittent
-      // issue that we could get 30 days of expiration time if we test the
-      // telemetry too soon.
-      ["privacy.restrict3rdpartystorage.expiration", 2591999],
-      ["privacy.restrict3rdpartystorage.expiration_visited", 2591999],
       // Enable SA heuristics for trackers because the test depends on it.
       [
         "privacy.restrict3rdpartystorage.heuristic.exclude_third_party_trackers",
@@ -197,13 +126,7 @@ add_task(async function testTelemetryForStorageAccessAPI() {
   info("Removing the tab");
   BrowserTestUtils.removeTab(tab);
 
-  let expectedExpiredDays = getExpectedExpiredDaysFromPref(
-    "privacy.restrict3rdpartystorage.expiration"
-  );
-
-  // The storage access permission will be expired in 29 days, so the expected
-  // index in the telemetry probe would be 29.
-  await testTelemetry(1, 1, "StorageAccessAPI", expectedExpiredDays);
+  await checkGrantMetricsAbsent();
   await cleanup();
 });
 
@@ -301,18 +224,12 @@ add_task(async function testTelemetryForUserInteractionHeuristic() {
   info("Removing the tab");
   BrowserTestUtils.removeTab(tab);
 
-  let expectedExpiredDays = getExpectedExpiredDaysFromPref(
-    "privacy.restrict3rdpartystorage.expiration"
-  );
-
-  // The storage access permission will be expired in 29 days, so the expected
-  // index in the telemetry probe would be 29.
-  await testTelemetry(1, 1, "OpenerAfterUI", expectedExpiredDays);
+  await checkGrantMetricsAbsent();
   await cleanup();
 });
 
 add_task(async function testTelemetryForNavigationHeuristic() {
-  info("Starting testing if navigation heuristic send telemetry probe ...");
+  info("Check the navigation grant deadline and telemetry after repeat visits.");
 
   const TEST_TRACKING_PAGE = TEST_3RD_PARTY_DOMAIN + TEST_PATH + "page.html";
 
@@ -323,6 +240,7 @@ add_task(async function testTelemetryForNavigationHeuristic() {
         false,
       ],
       ["privacy.restrict3rdpartystorage.heuristic.navigation", true],
+      ["privacy.antitracking.testing", true],
     ],
   });
 
@@ -336,41 +254,86 @@ add_task(async function testTelemetryForNavigationHeuristic() {
   );
   let browser = gBrowser.getBrowserForTab(tab);
 
-  info("Navigate to the tracking page.");
-  await SpecialPowers.spawn(browser, [TEST_TRACKING_PAGE], async url => {
-    content.document.userInteractionForTesting();
+  async function navigateWithInteraction(url) {
+    const loaded = BrowserTestUtils.browserLoaded(browser, false, url);
+    await SpecialPowers.spawn(browser, [url], destination => {
+      content.document.userInteractionForTesting();
+      const link = content.document.createElement("a");
+      link.href = destination;
+      content.document.body.appendChild(link);
+      link.click();
+    });
+    await loaded;
+  }
 
-    let link = content.document.createElement("a");
-    link.appendChild(content.document.createTextNode("click me!"));
-    link.href = url;
-    content.document.body.appendChild(link);
-    link.click();
-  });
+  const principal = Services.scriptSecurityManager.createContentPrincipal(
+    Services.io.newURI(TEST_TOP_PAGE_HTTPS),
+    {}
+  );
+  const type = "3rdPartyStorage^" + new URL(TEST_TRACKING_PAGE).origin;
+  async function grantAfterReturnVisit() {
+    await navigateWithInteraction(TEST_TRACKING_PAGE);
+    const added = TestUtils.topicObserved(
+      "antitracking-test-storage-access-perm-added"
+    );
+    await navigateWithInteraction(TEST_TOP_PAGE_HTTPS);
+    await added;
+    const grant = Services.perms.getPermissionObject(principal, type, true);
+    Assert.ok(grant, "The return visit grants storage access to the provider");
+    Assert.equal(grant.capability, Services.perms.ALLOW_ACTION);
+    Assert.equal(grant.expireType, Services.perms.EXPIRE_SESSION);
+    return grant.expireTime;
+  }
 
-  await BrowserTestUtils.browserLoaded(browser, false, TEST_TRACKING_PAGE);
-
-  info("Navigate back to the first page.");
-  await SpecialPowers.spawn(browser, [TEST_TOP_PAGE_HTTPS], async url => {
-    content.document.userInteractionForTesting();
-
-    let link = content.document.createElement("a");
-    link.appendChild(content.document.createTextNode("click me!"));
-    link.href = url;
-    content.document.body.appendChild(link);
-    link.click();
-  });
-
-  await BrowserTestUtils.browserLoaded(browser, false, TEST_TOP_PAGE_HTTPS);
-
-  info("Removing the tab");
-  BrowserTestUtils.removeTab(tab);
-
-  let expectedExpiredDays = getExpectedExpiredDaysFromPref(
-    "privacy.restrict3rdpartystorage.expiration_visited"
+  const deadline = await grantAfterReturnVisit();
+  const now = Date.now();
+  Assert.greater(deadline, now);
+  Assert.lessOrEqual(deadline, now + 600_000);
+  Assert.equal(
+    await grantAfterReturnVisit(),
+    deadline,
+    "A repeat navigation grant keeps the original deadline"
   );
 
-  // The storage access permission will be expired in 29 days, so the expected
-  // index in the telemetry probe would be 29.
-  await testTelemetry(1, 1, "Navigation", expectedExpiredDays);
+  const secondTab = await BrowserTestUtils.openNewForegroundTab(
+    gBrowser,
+    TEST_TOP_PAGE_HTTPS
+  );
+  await BrowserTestUtils.removeTab(tab);
+  Assert.equal(
+    Services.perms.getPermissionObject(principal, type, true)?.expireTime,
+    deadline,
+    "Closing the initiating tab preserves the grant for the other tab"
+  );
+  await BrowserTestUtils.removeTab(secondTab);
+  await TestUtils.waitForCondition(
+    () => !Services.perms.getPermissionObject(principal, type, true),
+    "Closing the last requesting-site tab revokes the grant"
+  );
+
+  await SpecialPowers.pushPrefEnv({
+    set: [["privacy.restrict3rdpartystorage.session_grant_limit", 5]],
+  });
+  const expiryTab = await BrowserTestUtils.openNewForegroundTab(
+    gBrowser,
+    TEST_TOP_PAGE_HTTPS
+  );
+  browser = expiryTab.linkedBrowser;
+  const removed = TestUtils.topicObserved("perm-changed", (subject, change) => {
+    if (change != "deleted") {
+      return false;
+    }
+    const permission = subject.QueryInterface(Ci.nsIPermission);
+    return permission.type == type && permission.principal.equals(principal);
+  });
+  await grantAfterReturnVisit();
+  await removed;
+  Assert.ok(
+    !Services.perms.getPermissionObject(principal, type, true),
+    "The deadline removes the permission while the requesting tab is still open"
+  );
+  await BrowserTestUtils.removeTab(expiryTab);
+
+  await checkGrantMetricsAbsent();
   await cleanup();
 });

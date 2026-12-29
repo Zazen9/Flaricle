@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Page prompt handling</title>
+<div id="unrelated" role="dialog"><h2>File upload</h2><button>Reject all</button></div>
+<div class="cookie-banner"><button id="accept">Accept all</button><button id="essential">Essential cookies only</button></div>
+<div role="dialog"><h2>Cookie preferences</h2><button id="ambiguous">Continue</button></div>
+<script>
+  document.addEventListener("click", event => {
+    event.target.dataset.clicked = "yes";
+  });
+</script>

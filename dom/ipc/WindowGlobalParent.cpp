@@ -30,6 +30,7 @@
 #include "mozilla/ServoStyleSet.h"
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/StaticPrefs_network.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StoragePrincipalHelper.h"
 #include "mozilla/dom/BrowserBridgeParent.h"
 #include "mozilla/dom/BrowserHost.h"
@@ -1867,6 +1868,24 @@ mozilla::ipc::IPCResult WindowGlobalParent::RecvReloadWithHttpsOnlyException() {
   return IPC_OK();
 }
 
+WebIdentityParent* WindowGlobalParent::StorageAccessIdentityRequest(
+    nsIPrincipal* aProvider) {
+  if (!IsCurrentGlobal() || !BrowsingContext()->IsTopContent()) {
+    return nullptr;
+  }
+  nsAutoCString origin;
+  if (NS_FAILED(aProvider->GetOriginNoSuffix(origin))) {
+    return nullptr;
+  }
+  nsTArray<PWebIdentityParent*> actors;
+  ManagedPWebIdentityParent(actors);
+  if (actors.Length() != 1) {
+    return nullptr;
+  }
+  auto* actor = static_cast<WebIdentityParent*>(actors[0]);
+  return actor->MatchesProvider(origin) ? actor : nullptr;
+}
+
 IPCResult WindowGlobalParent::RecvGetStorageAccessPermission(
     bool aIncludeIdentityCredential,
     GetStorageAccessPermissionResolver&& aResolve) {
@@ -1880,28 +1899,39 @@ IPCResult WindowGlobalParent::RecvGetStorageAccessPermission(
   nsresult rv = AntiTrackingUtils::TestStoragePermissionInParent(
       topPrincipal, principal, &result);
   if (NS_WARN_IF(NS_FAILED(rv))) {
-    aResolve(nsIPermissionManager::UNKNOWN_ACTION);
+    aResolve(StorageAccessPermissionDecision(
+        nsIPermissionManager::UNKNOWN_ACTION, 0));
     return IPC_OK();
   }
   if (result == nsIPermissionManager::ALLOW_ACTION) {
-    aResolve(nsIPermissionManager::ALLOW_ACTION);
+    aResolve(
+        StorageAccessPermissionDecision(nsIPermissionManager::ALLOW_ACTION, 0));
     return IPC_OK();
   }
 
-  if (aIncludeIdentityCredential) {
+  if (aIncludeIdentityCredential &&
+      StaticPrefs::dom_storage_access_fedcm_grants()) {
     bool canCollect;
     rv = identity::CanSilentlyCollect(topPrincipal, principal, &canCollect);
     if (NS_WARN_IF(NS_FAILED(rv))) {
-      aResolve(nsIPermissionManager::UNKNOWN_ACTION);
+      aResolve(StorageAccessPermissionDecision(
+          nsIPermissionManager::UNKNOWN_ACTION, 0));
       return IPC_OK();
     }
     if (canCollect) {
-      aResolve(nsIPermissionManager::ALLOW_ACTION);
+      aResolve(StorageAccessPermissionDecision(
+          nsIPermissionManager::ALLOW_ACTION, 0));
       return IPC_OK();
     }
   }
 
-  aResolve(result);
+  WebIdentityParent* actor =
+      aIncludeIdentityCredential && this != top && IsCurrentGlobal() &&
+              StaticPrefs::privacy_restrict3rdpartystorage_session_grant_limit()
+          ? top->StorageAccessIdentityRequest(principal)
+          : nullptr;
+  aResolve(
+      StorageAccessPermissionDecision(result, actor ? actor->RequestId() : 0));
   return IPC_OK();
 }
 
@@ -2054,6 +2084,14 @@ void WindowGlobalParent::DidBecomeCurrentWindowGlobal(bool aCurrent) {
   if (top && top->mOriginCounter) {
     top->mOriginCounter->UpdateSiteOriginsFrom(this,
                                                /* aIncrease = */ aCurrent);
+  }
+
+  if (!aCurrent && ManagedPWebIdentityParent().Count()) {
+    nsTArray<PWebIdentityParent*> actors;
+    ManagedPWebIdentityParent(actors);
+    for (auto* actor : actors) {
+      static_cast<WebIdentityParent*>(actor)->FinishRequest();
+    }
   }
 
   if (!aCurrent && Fullscreen()) {

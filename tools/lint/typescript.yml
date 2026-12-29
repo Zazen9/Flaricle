@@ -7,6 +7,8 @@ typescript:
         # to this list.
         # These should be kept in sync with the list in
         # taskcluster/kinds/source-test/mozlint.yml
+        - browser/actors/
+        - browser/components/controlcenter/
         - browser/components/places/
         - browser/components/search/
         - browser/components/sessionstore/
@@ -20,7 +22,7 @@ typescript:
         - toolkit/components/search/
     exclude: []
     # TODO: Figure out if we can add sjs type support.
-    extensions: ['mjs', 'js', 'jsx', '.ts']
+    extensions: ['mjs', 'js', 'jsx', 'ts', 'tsx']
     support-files:
         - 'tools/@types/**'
         - 'tools/lint/typescript.yml'

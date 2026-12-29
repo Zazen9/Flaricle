@@ -19,6 +19,28 @@ XPCSHELL_TESTS_MANIFESTS += [
 
 JAR_MANIFESTS += ["addon-jar.mn"]
 
+GeneratedFile(
+    "lib/DiscoveryStreamImpressions.sys.mjs",
+    script="/browser/tools/emit-typescript.py",
+    inputs=["src/DiscoveryStreamImpressions.sys.ts"],
+    extra_deps=[
+        "/browser/tools/emit-typescript.cjs",
+        "/third_party/node/vendor-inputs.hash",
+        "src/generated/DiscoveryStreamImpressions.sys.mjs",
+    ],
+)
+
+GeneratedFile(
+    "lib/RoutedActions.mjs",
+    script="/browser/tools/emit-typescript.py",
+    inputs=["src/RoutedActions.ts"],
+    extra_deps=[
+        "/browser/tools/emit-typescript.cjs",
+        "/third_party/node/vendor-inputs.hash",
+        "src/generated/RoutedActions.mjs",
+    ],
+)
+
 if CONFIG["NODEJS"]:
     GeneratedFile(
         "data/content/vendor.bundle.js",

@@ -203,7 +203,7 @@ export class AboutPreferences {
       homepageNewWindows.value === "home" || homepageNewTabs.value === "home";
 
     // A literal because this parent-process module can't import content-src,
-    // where Base.jsx checks it against CUSTOMIZE_PANEL_SOURCES.SETTINGS.
+    // where Base.tsx checks it against CUSTOMIZE_PANEL_SOURCES.SETTINGS.
     const SETTINGS_MARKER = "?source=settings";
     const HOME_CUSTOMIZE_URL = `about:home#customize${SETTINGS_MARKER}`;
     const HOME_CUSTOMIZE_TOPICS_URL = `about:home#customize-topics${SETTINGS_MARKER}`;

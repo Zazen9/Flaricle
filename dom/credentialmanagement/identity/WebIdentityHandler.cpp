@@ -75,19 +75,23 @@ void WebIdentityHandler::GetCredential(const CredentialRequestOptions& aOptions,
     return;
   }
   mGetPromise = aPromise;
+  if (aOptions.mSignal.WasPassed()) {
+    Follow(&aOptions.mSignal.Value());
+  }
 
   RefPtr<WebIdentityHandler> self(this);
   mActor
       ->SendGetIdentityCredential(
-          aOptions.mIdentity.Value(), aOptions.mMediation,
+          ++mRequestGeneration, aOptions.mIdentity.Value(), aOptions.mMediation,
           mWindow->GetWindowContext() &&
               mWindow->GetWindowContext()
                   ->HasValidTransientUserGestureActivation())
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [self](const WebIdentityChild::GetIdentityCredentialPromise::
-                     ResolveValueType& aResult) {
-            if (self->mGetPromise) {
+          [self,
+           aPromise](const WebIdentityChild::GetIdentityCredentialPromise::
+                         ResolveValueType& aResult) {
+            if (self->mGetPromise == aPromise) {
               if (aResult.type() ==
                   WebIdentityGetCredentialResponse::TIPCIdentityCredential) {
                 const IPCIdentityCredential& result =
@@ -104,9 +108,10 @@ void WebIdentityHandler::GetCredential(const CredentialRequestOptions& aOptions,
               }
             }
           },
-          [self](const WebIdentityChild::GetIdentityCredentialPromise::
-                     RejectValueType& aResult) {
-            if (self->mGetPromise) {
+          [self,
+           aPromise](const WebIdentityChild::GetIdentityCredentialPromise::
+                         RejectValueType& aResult) {
+            if (self->mGetPromise == aPromise) {
               self->mGetPromise->MaybeRejectWithOperationError("");
               self->mGetPromise = nullptr;
               self->Unfollow();
@@ -237,6 +242,9 @@ void WebIdentityHandler::RunAbortAlgorithm() {
     return;
   }
 
+  if (mActor && mActor->CanSend()) {
+    (void)mActor->SendRequestCancel(mRequestGeneration);
+  }
   nsCOMPtr<nsIGlobalObject> global = do_QueryInterface(mWindow);
 
   AutoJSAPI jsapi;

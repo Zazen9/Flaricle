@@ -3,10 +3,10 @@
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 jest.mock(
-  "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightRegistry.mjs",
+  "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightRegistry",
   () => {
     const actual = jest.requireActual(
-      "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightRegistry.mjs"
+      "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightRegistry"
     );
     const TEST_REGISTRY = {
       TestPopover: {
@@ -38,7 +38,7 @@ jest.mock(
 import { render, fireEvent } from "@testing-library/react";
 import { WrapWithProvider } from "test/jest/test-utils";
 import { OMCHighlightSlot } from "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightSlot";
-import { SLOTS } from "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightSlots.mjs";
+import { SLOTS } from "content-src/components/DiscoveryStreamComponents/FeatureHighlight/OMCHighlightSlots";
 import { INITIAL_STATE } from "common/Reducers.sys.mjs";
 import { actionTypes as at } from "common/Actions.mjs";
 

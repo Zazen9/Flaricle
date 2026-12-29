@@ -65,9 +65,11 @@ void AddWorkerRefToStreamChild(const CacheRequest& aRequest,
 
 CacheOpChild::CacheOpChild(SafeRefPtr<CacheWorkerRef> aWorkerRef,
                            nsIGlobalObject* aGlobal, nsISupports* aParent,
-                           RefPtr<Promise>& aPromise, ActorChild* aParentActor)
+                           RefPtr<Promise>& aPromise, ActorChild* aParentActor,
+                           StorageAccessGrant* aGrant)
     : mGlobal(aGlobal),
       mParent(aParent),
+      mStorageAccessGrant(aGrant),
       mPromise(aPromise),
       mParentActor(aParentActor) {
   MOZ_DIAGNOSTIC_ASSERT(mGlobal);
@@ -83,9 +85,10 @@ CacheOpChild::CacheOpChild(SafeRefPtr<CacheWorkerRef> aWorkerRef,
 CacheOpChild::CacheOpChild(SafeRefPtr<CacheWorkerRef> aWorkerRef,
                            nsIGlobalObject* aGlobal, nsISupports* aParent,
                            RefPtr<CacheStoragePromise>& aPromise,
-                           ActorChild* aParentActor)
+                           ActorChild* aParentActor, StorageAccessGrant* aGrant)
     : mGlobal(aGlobal),
       mParent(aParent),
+      mStorageAccessGrant(aGrant),
       mPromise(aPromise),
       mParentActor(aParentActor) {
   MOZ_DIAGNOSTIC_ASSERT(mGlobal);
@@ -166,8 +169,15 @@ void CacheOpChild::SettlePromise(ResultType&& aRes, ErrorResult&& aRv,
       // into holder class Cache before resolving promise
       auto&& res = std::forward<ResultType>(aRes);
       auto [cacheChild, ns] = res;
-      auto* cache = new Cache(mGlobal, cacheChild, ns);
-      aThePromise->MaybeResolve(RefPtr(cache));
+      RefPtr<Cache> cache =
+          new Cache(mGlobal, cacheChild, ns, mStorageAccessGrant);
+      if (mStorageAccessGrant && mStorageAccessGrant->IsRevoked()) {
+        aThePromise->MaybeReject(NS_ERROR_DOM_SECURITY_ERR);
+      } else {
+        aThePromise->MaybeResolve(cache);
+      }
+    } else if (mStorageAccessGrant && mStorageAccessGrant->IsRevoked()) {
+      aThePromise->MaybeReject(NS_ERROR_DOM_SECURITY_ERR);
     } else {
       aThePromise->MaybeResolve(std::forward<ResultType>(aRes));
     }
@@ -247,6 +257,7 @@ void CacheOpChild::HandleAndSettle(TResponse&& aRes) {
       errRes.ThrowTypeError(
           "CacheStorage.open() failed to access the storage system.");
       Settle<OP_TYPE>(StorageOpenResultType{} /* dummy */, std::move(errRes));
+      return;
     }
 
     actor->SetWorkerRef(CacheWorkerRef::PreferBehavior(

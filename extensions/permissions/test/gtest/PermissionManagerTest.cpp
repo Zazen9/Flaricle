@@ -3,10 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "nsNetUtil.h"
+#include "prtime.h"
 #include "mozilla/BasePrincipal.h"
 #include "mozilla/OriginAttributes.h"
 #include "mozilla/PermissionManager.h"
 #include "mozilla/RefPtr.h"
+#include "mozilla/gtest/MozAssertions.h"
 #include "gtest/gtest.h"
 #include "gtest/MozGTestBench.h"
 
@@ -47,3 +49,28 @@ MOZ_GTEST_BENCH_F(PermissionManagerTester,
                           mPrincipal, mNonExistentType, &result);
                     }
                   });
+
+TEST_F(PermissionManagerTester, IdentityRequestRemovesOnlyItsOwnGrant) {
+  const auto type = "3rdPartyFrameStorage^https://provider.example"_ns;
+  const int64_t deadline = PR_Now() / PR_USEC_PER_MSEC + 60000;
+  auto capability = [&] {
+    uint32_t value = nsIPermissionManager::UNKNOWN_ACTION;
+    EXPECT_NS_SUCCEEDED(mPermissionManager->TestExactPermissionFromPrincipal(
+        mPrincipal, type, &value));
+    return value;
+  };
+
+  ASSERT_NS_SUCCEEDED(mPermissionManager->AddStorageGrantForIdentityRequest(
+      mPrincipal, type, deadline, 1));
+  mPermissionManager->RemoveGrantForIdentityRequest(mPrincipal, type, 2);
+  EXPECT_EQ(capability(), nsIPermissionManager::ALLOW_ACTION);
+  mPermissionManager->RemoveGrantForIdentityRequest(mPrincipal, type, 1);
+  EXPECT_EQ(capability(), nsIPermissionManager::UNKNOWN_ACTION);
+
+  ASSERT_NS_SUCCEEDED(mPermissionManager->AddStorageGrantForIdentityRequest(
+      mPrincipal, type, deadline, 2));
+  mPermissionManager->RemoveGrantForIdentityRequest(mPrincipal, type, 1);
+  EXPECT_EQ(capability(), nsIPermissionManager::ALLOW_ACTION);
+  mPermissionManager->RemoveGrantForIdentityRequest(mPrincipal, type, 2);
+  EXPECT_EQ(capability(), nsIPermissionManager::UNKNOWN_ACTION);
+}

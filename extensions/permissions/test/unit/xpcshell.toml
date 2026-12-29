@@ -125,6 +125,8 @@ prefs = ["security.storage.encryption.sqlite.enabled=false"]
 
 ["test_permmanager_site_scope.js"]
 
+["test_permmanager_storage_grant_migration.js"]
+
 ["test_permmanager_subdomains.js"]
 
 ["test_permmanager_unused_expiration.js"]

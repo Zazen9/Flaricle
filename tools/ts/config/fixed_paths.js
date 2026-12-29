@@ -31,6 +31,9 @@ exports.fixed = {
   "resource:///modules/ExtensionBrowsingData.sys.mjs": [
     "browser/components/extensions/ExtensionBrowsingData.sys.mjs",
   ],
+  "resource:///modules/FlaricleLogin.sys.mjs": [
+    "browser/components/controlcenter/FlaricleLogin.sys.ts",
+  ],
   "resource://autofill/FormAutofillPrompter.sys.mjs": [
     "toolkit/components/formautofill/default/FormAutofillPrompter.sys.mjs",
   ],
@@ -45,6 +48,18 @@ exports.fixed = {
     "toolkit/components/crashes/CrashManager.in.sys.mjs",
   ],
   "resource://gre/modules/SomeModule.sys.mjs": undefined,
+  "resource://newtab/lib/DiscoveryStreamImpressions.sys.mjs": [
+    "browser/extensions/newtab/src/DiscoveryStreamImpressions.sys.ts",
+  ],
+  "resource://newtab/lib/RoutedActions.mjs": [
+    "browser/extensions/newtab/src/RoutedActions.ts",
+  ],
+  "moz-src:///browser/components/sessionstore/StartupPerformance.sys.mjs": [
+    "browser/components/sessionstore/StartupPerformance.sys.ts",
+  ],
+  "moz-src:///browser/components/sessionstore/TabGroupIntegrity.sys.mjs": [
+    "browser/components/sessionstore/TabGroupIntegrity.sys.ts",
+  ],
   "moz-src:///toolkit/components/utils/ClientEnvironment.sys.mjs": [
     "toolkit/components/utils/ClientEnvironment.sys.mjs",
   ],

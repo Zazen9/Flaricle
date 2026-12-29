@@ -35,8 +35,6 @@ add_task(async function testPopupWithUserInteraction() {
   );
 
   // Grant the fedCM permissions to the first party.
-  // This signifies that it should have a free access to the storage access
-  // permission
   const uri = Services.io.newURI(TEST_TOP_PAGE);
   const principal = Services.scriptSecurityManager.createContentPrincipal(
     uri,
@@ -57,6 +55,17 @@ add_task(async function testPopupWithUserInteraction() {
     "credential-allow-silent-access^" + idpPrincipal.origin,
     Services.perms.ALLOW_ACTION
   );
+
+  await openPageAndRunCode(
+    TEST_TOP_PAGE,
+    getExpectPopupAndClick("reject"),
+    TEST_3RD_PARTY_PAGE,
+    requestStorageAccessAndExpectFailure
+  );
+
+  await SpecialPowers.pushPrefEnv({
+    set: [["dom.storage_access.fedcm_grants", true]],
+  });
 
   // Test that requesting storage access autogrants here. If a popup occurs,
   // expectNoPopup will cause an error in this test.

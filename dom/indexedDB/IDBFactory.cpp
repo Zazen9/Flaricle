@@ -424,7 +424,7 @@ RefPtr<IDBOpenDBRequest> IDBFactory::Open(JSContext* aCx,
                                           const Optional<uint64_t>& aVersion,
                                           CallerType aCallerType,
                                           ErrorResult& aRv) {
-  if (!mAllowed) {
+  if (!mAllowed || HasRevokedGrant()) {
     aRv.ThrowSecurityError(kAccessError);
     return nullptr;
   }
@@ -438,7 +438,7 @@ RefPtr<IDBOpenDBRequest> IDBFactory::DeleteDatabase(JSContext* aCx,
                                                     const nsAString& aName,
                                                     CallerType aCallerType,
                                                     ErrorResult& aRv) {
-  if (!mAllowed) {
+  if (!mAllowed || HasRevokedGrant()) {
     aRv.ThrowSecurityError(kAccessError);
     return nullptr;
   }
@@ -456,7 +456,7 @@ already_AddRefed<Promise> IDBFactory::Databases(JSContext* const aCx,
   }
 
   RefPtr<Promise> promise = Promise::CreateInfallible(GetRelevantGlobal());
-  if (!mAllowed) {
+  if (!mAllowed || HasRevokedGrant()) {
     promise->MaybeRejectWithSecurityError(kAccessError);
     return promise.forget();
   }
@@ -485,8 +485,13 @@ already_AddRefed<Promise> IDBFactory::Databases(JSContext* const aCx,
   mBackgroundActor->SendGetDatabases(persistenceType, *mPrincipalInfo)
       ->Then(
           GetCurrentSerialEventTarget(), __func__,
-          [promise](const PBackgroundIDBFactoryChild::GetDatabasesPromise::
-                        ResolveOrRejectValue& aValue) {
+          [promise, grant = mStorageAccessGrant](
+              const PBackgroundIDBFactoryChild::GetDatabasesPromise::
+                  ResolveOrRejectValue& aValue) {
+            if (grant && grant->IsRevoked()) {
+              promise->MaybeRejectWithSecurityError(kAccessError);
+              return;
+            }
             if (aValue.IsReject()) {
               promise->MaybeReject(NS_ERROR_FAILURE);
               return;
@@ -558,7 +563,7 @@ int16_t IDBFactory::Cmp(JSContext* aCx, JS::Handle<JS::Value> aFirst,
 RefPtr<IDBOpenDBRequest> IDBFactory::OpenForPrincipal(
     JSContext* aCx, nsIPrincipal* aPrincipal, const nsAString& aName,
     uint64_t aVersion, SystemCallerGuarantee aGuarantee, ErrorResult& aRv) {
-  if (!mAllowed) {
+  if (!mAllowed || HasRevokedGrant()) {
     aRv.ThrowSecurityError(kAccessError);
     return nullptr;
   }
@@ -578,7 +583,7 @@ RefPtr<IDBOpenDBRequest> IDBFactory::OpenForPrincipal(
     JSContext* aCx, nsIPrincipal* aPrincipal, const nsAString& aName,
     const IDBOpenDBOptions& aOptions, SystemCallerGuarantee aGuarantee,
     ErrorResult& aRv) {
-  if (!mAllowed) {
+  if (!mAllowed || HasRevokedGrant()) {
     aRv.ThrowSecurityError(kAccessError);
     return nullptr;
   }
@@ -598,7 +603,7 @@ RefPtr<IDBOpenDBRequest> IDBFactory::DeleteForPrincipal(
     JSContext* aCx, nsIPrincipal* aPrincipal, const nsAString& aName,
     const IDBOpenDBOptions& aOptions, SystemCallerGuarantee aGuarantee,
     ErrorResult& aRv) {
-  if (!mAllowed) {
+  if (!mAllowed || HasRevokedGrant()) {
     aRv.ThrowSecurityError(kAccessError);
     return nullptr;
   }
@@ -685,6 +690,8 @@ RefPtr<IDBOpenDBRequest> IDBFactory::OpenInternal(
   }
 
   CommonFactoryRequestParams commonParams;
+  commonParams.storageGrantGeneration() =
+      StorageAccessGrant::GenerationOf(mStorageAccessGrant);
 
   PrincipalInfo& principalInfo = commonParams.principalInfo();
 

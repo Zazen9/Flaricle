@@ -12,6 +12,8 @@ MARIONETTE_MANIFESTS += ["test/marionette/manifest.toml"]
 
 SPHINX_TREES["docs"] = "docs"
 
+DIRS += ["typescript"]
+
 JAR_MANIFESTS += ["jar.mn"]
 
 MOZ_SRC_FILES += [
@@ -30,9 +32,7 @@ MOZ_SRC_FILES += [
     "SessionStoreFunctions.sys.mjs",
     "SessionWindowUI.sys.mjs",
     "SessionWriter.sys.mjs",
-    "StartupPerformance.sys.mjs",
     "TabAttributes.sys.mjs",
-    "TabGroupIntegrity.sys.mjs",
     "TabGroupState.sys.mjs",
     "TabSplitViewState.sys.mjs",
     "TabState.sys.mjs",

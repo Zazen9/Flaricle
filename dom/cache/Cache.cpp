@@ -197,8 +197,12 @@ NS_INTERFACE_MAP_BEGIN_CYCLE_COLLECTION(Cache)
   NS_INTERFACE_MAP_ENTRY(nsISupports)
 NS_INTERFACE_MAP_END
 
-Cache::Cache(nsIGlobalObject* aGlobal, CacheChild* aActor, Namespace aNamespace)
-    : mGlobal(aGlobal), mActor(aActor), mNamespace(aNamespace) {
+Cache::Cache(nsIGlobalObject* aGlobal, CacheChild* aActor, Namespace aNamespace,
+             StorageAccessGrant* aGrant)
+    : mGlobal(aGlobal),
+      mStorageAccessGrant(aGrant),
+      mActor(aActor),
+      mNamespace(aNamespace) {
   MOZ_DIAGNOSTIC_ASSERT(mGlobal);
   MOZ_DIAGNOSTIC_ASSERT(mActor);
   MOZ_DIAGNOSTIC_ASSERT(mNamespace != INVALID_NAMESPACE);
@@ -218,8 +222,7 @@ already_AddRefed<Promise> Cache::Match(JSContext* aCx,
                                        const RequestOrUTF8String& aRequest,
                                        const CacheQueryOptions& aOptions,
                                        ErrorResult& aRv) {
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
@@ -248,8 +251,7 @@ already_AddRefed<Promise> Cache::Match(JSContext* aCx,
 already_AddRefed<Promise> Cache::MatchAll(
     JSContext* aCx, const Optional<RequestOrUTF8String>& aRequest,
     const CacheQueryOptions& aOptions, ErrorResult& aRv) {
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
@@ -280,8 +282,7 @@ already_AddRefed<Promise> Cache::MatchAll(
 already_AddRefed<Promise> Cache::Add(JSContext* aContext,
                                      const RequestOrUTF8String& aRequest,
                                      CallerType aCallerType, ErrorResult& aRv) {
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
@@ -315,8 +316,7 @@ already_AddRefed<Promise> Cache::AddAll(
     JSContext* aContext,
     const Sequence<OwningRequestOrUTF8String>& aRequestList,
     CallerType aCallerType, ErrorResult& aRv) {
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
@@ -360,8 +360,7 @@ already_AddRefed<Promise> Cache::AddAll(
 already_AddRefed<Promise> Cache::Put(JSContext* aCx,
                                      const RequestOrUTF8String& aRequest,
                                      Response& aResponse, ErrorResult& aRv) {
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
@@ -391,7 +390,10 @@ already_AddRefed<Promise> Cache::Put(JSContext* aCx,
     return nullptr;
   }
 
-  AutoChildOpArgs args(this, CachePutAllArgs(), 1);
+  AutoChildOpArgs args(this,
+                       CachePutAllArgs({}, StorageAccessGrant::GenerationOf(
+                                               mStorageAccessGrant)),
+                       1);
 
   args.Add(aCx, *ir, ReadBody, TypeErrorOnInvalidScheme, aResponse, aRv);
   if (NS_WARN_IF(aRv.Failed())) {
@@ -405,8 +407,7 @@ already_AddRefed<Promise> Cache::Delete(JSContext* aCx,
                                         const RequestOrUTF8String& aRequest,
                                         const CacheQueryOptions& aOptions,
                                         ErrorResult& aRv) {
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
@@ -421,7 +422,11 @@ already_AddRefed<Promise> Cache::Delete(JSContext* aCx,
   CacheQueryParams params;
   ToCacheQueryParams(params, aOptions);
 
-  AutoChildOpArgs args(this, CacheDeleteArgs(CacheRequest(), params), 1);
+  AutoChildOpArgs args(
+      this,
+      CacheDeleteArgs(CacheRequest(), params,
+                      StorageAccessGrant::GenerationOf(mStorageAccessGrant)),
+      1);
 
   args.Add(*ir, IgnoreBody, IgnoreInvalidScheme, aRv);
   if (NS_WARN_IF(aRv.Failed())) {
@@ -434,8 +439,7 @@ already_AddRefed<Promise> Cache::Delete(JSContext* aCx,
 already_AddRefed<Promise> Cache::Keys(
     JSContext* aCx, const Optional<RequestOrUTF8String>& aRequest,
     const CacheQueryOptions& aOptions, ErrorResult& aRv) {
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
@@ -477,6 +481,18 @@ void Cache::OnActorDestroy(CacheChild* aActor) {
   mActor = nullptr;
 }
 
+bool Cache::CanUseActor(ErrorResult& aRv) const {
+  if (mStorageAccessGrant && mStorageAccessGrant->IsRevoked()) {
+    aRv.Throw(NS_ERROR_DOM_SECURITY_ERR);
+    return false;
+  }
+  if (!mActor) {
+    aRv.Throw(NS_ERROR_UNEXPECTED);
+    return false;
+  }
+  return true;
+}
+
 nsIGlobalObject* Cache::GetGlobalObject() const { return mGlobal; }
 
 #ifdef DEBUG
@@ -495,14 +511,17 @@ Cache::~Cache() {
 
 already_AddRefed<Promise> Cache::ExecuteOp(AutoChildOpArgs& aOpArgs,
                                            ErrorResult& aRv) {
-  MOZ_DIAGNOSTIC_ASSERT(mActor);
+  if (!CanUseActor(aRv)) {
+    return nullptr;
+  }
 
   RefPtr<Promise> promise = Promise::Create(mGlobal, aRv);
   if (NS_WARN_IF(!promise)) {
     return nullptr;
   }
 
-  mActor->ExecuteOp(mGlobal, promise, this, aOpArgs.SendAsOpArgs());
+  mActor->ExecuteOp(mGlobal, promise, this, aOpArgs.SendAsOpArgs(),
+                    mStorageAccessGrant);
   return promise.forget();
 }
 
@@ -566,14 +585,16 @@ already_AddRefed<Promise> Cache::PutAll(
     const nsTArray<RefPtr<Response>>& aResponseList, ErrorResult& aRv) {
   MOZ_DIAGNOSTIC_ASSERT(aRequestList.Length() == aResponseList.Length());
 
-  if (NS_WARN_IF(!mActor)) {
-    aRv.Throw(NS_ERROR_UNEXPECTED);
+  if (!CanUseActor(aRv)) {
     return nullptr;
   }
 
   CacheChild::AutoLock actorLock(*mActor);
 
-  AutoChildOpArgs args(this, CachePutAllArgs(), aRequestList.Length());
+  AutoChildOpArgs args(this,
+                       CachePutAllArgs({}, StorageAccessGrant::GenerationOf(
+                                               mStorageAccessGrant)),
+                       aRequestList.Length());
 
   for (uint32_t i = 0; i < aRequestList.Length(); ++i) {
     SafeRefPtr<InternalRequest> ir = aRequestList[i]->GetInternalRequest();

@@ -3,7 +3,7 @@
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { useWidgetLabels } from "content-src/components/Nova/CustomizeMenu/WidgetsManagementPanel/useWidgetLabels.jsx";
+import { useWidgetLabels } from "content-src/components/Nova/CustomizeMenu/WidgetsManagementPanel/useWidgetLabels";
 
 const WIDGETS = [
   { id: "clocks", customizeL10nId: "newtab-custom-widget-clock-toggle" },

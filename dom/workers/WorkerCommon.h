@@ -6,13 +6,31 @@
 #define mozilla_dom_workers_WorkerCommon_h
 
 #include "js/TypeDecls.h"
+#include "mozilla/RefPtr.h"
 #include "nsString.h"
 
 class nsPIDOMWindowInner;
 
+namespace mozilla {
+enum class StorageAccess;
+class TimedStoragePermissionReader;
+}  // namespace mozilla
+
 namespace mozilla::dom {
 
+class Document;
 class WorkerPrivate;
+
+struct WorkerStorageAccessState {
+  static WorkerStorageAccessState FromDocument(Document* aDocument,
+                                               StorageAccess aAccess);
+
+  StorageAccess mAccess;
+  bool mUseRegularPrincipal;
+  bool mGranted;
+  int64_t mDeadline;
+  RefPtr<TimedStoragePermissionReader> mTimedDocumentGrant;
+};
 
 // All of these are implemented in RuntimeService.cpp
 
@@ -46,8 +64,8 @@ void SuspendWorkersForWindow(const nsPIDOMWindowInner& aWindow);
 
 void ResumeWorkersForWindow(const nsPIDOMWindowInner& aWindow);
 
-void PropagateStorageAccessPermissionGrantedToWorkers(
-    const nsPIDOMWindowInner& aWindow);
+void PropagateStorageAccessPermissionChangedToWorkers(
+    const nsPIDOMWindowInner& aWindow, WorkerStorageAccessState aState);
 
 void UpdateTimezoneOverrideForWorkers(const nsPIDOMWindowInner& aWindow,
                                       const nsAString& aTimezone);

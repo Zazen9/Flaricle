@@ -80,6 +80,7 @@
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/StaticPrefs_extensions.h"
 #include "mozilla/StorageAccess.h"
+#include "mozilla/TimedStoragePermission.h"
 #include "mozilla/StoragePrincipalHelper.h"
 #include "mozilla/TelemetryHistogramEnums.h"
 #include "mozilla/ThrottledEventQueue.h"
@@ -5076,7 +5077,8 @@ Storage* nsGlobalWindowInner::GetLocalStorage(ErrorResult& aError) {
   // window.localStorage objects, before and after the permission granted, will
   // be different.
   if (mLocalStorage) {
-    if ((mLocalStorage->Type() == (isolated ? Storage::ePartitionedLocalStorage
+    if (!mLocalStorage->HasExpiredStorageAccess() &&
+        (mLocalStorage->Type() == (isolated ? Storage::ePartitionedLocalStorage
                                             : Storage::eLocalStorage)) &&
         (mLocalStorage->StoragePrincipal() == GetEffectiveStoragePrincipal())) {
       return mLocalStorage;
@@ -5177,6 +5179,20 @@ Storage* nsGlobalWindowInner::GetLocalStorage(ErrorResult& aError) {
   return mLocalStorage;
 }
 
+StorageAccessGrant* nsGlobalWindowInner::CurrentStorageAccessGrant() {
+  auto* wc = GetWindowContext();
+  if (!wc || !wc->GetUsingStorageAccess() || !mDoc ||
+      (!mDoc->UseRegularPrincipal() && !wc->StoragePermissionExpired())) {
+    return nullptr;
+  }
+  if (!mStorageAccessGrant) {
+    mStorageAccessGrant =
+        new StorageAccessGrant(wc->GetStoragePermissionDeadline(),
+                               wc->TimedDocumentGrant());
+  }
+  return mStorageAccessGrant;
+}
+
 IDBFactory* nsGlobalWindowInner::GetIndexedDB(JSContext* aCx,
                                               ErrorResult& aError) {
   if (!mIndexedDB) {
@@ -5186,6 +5202,9 @@ IDBFactory* nsGlobalWindowInner::GetIndexedDB(JSContext* aCx,
       aError = res.unwrapErr();
     } else {
       mIndexedDB = res.unwrap();
+      if (mIndexedDB) {
+        mIndexedDB->SetStorageAccessGrant(CurrentStorageAccessGrant());
+      }
     }
   }
 
@@ -5224,6 +5243,9 @@ already_AddRefed<CacheStorage> nsGlobalWindowInner::GetCaches(
     mCacheStorage = CacheStorage::CreateOnMainThread(
         cache::DEFAULT_NAMESPACE, this, GetEffectiveStoragePrincipal(),
         forceTrustedOrigin, aRv);
+    if (mCacheStorage) {
+      mCacheStorage->SetStorageAccessGrant(CurrentStorageAccessGrant());
+    }
   }
 
   RefPtr<CacheStorage> ref = mCacheStorage;
@@ -5952,6 +5974,11 @@ void nsGlobalWindowInner::ThawInternal(bool aIncludeSubWindows) {
   MOZ_ASSERT(mSuspendDepth >= mFreezeDepth);
   if (mFreezeDepth != 0) {
     return;
+  }
+
+  if (auto* wc = GetWindowContext();
+      wc && wc->GetUsingStorageAccess() && !wc->UsingStorageAccess()) {
+    SaveStorageAccessPermissionRevoked();
   }
 
   if (mClientSource) {
@@ -7639,56 +7666,48 @@ void nsGlobalWindowInner::UpdateSharedWorkerTimezoneOverride(
 
 RefPtr<GenericPromise> nsGlobalWindowInner::StorageAccessPermissionChanged(
     bool aGranted) {
+  auto* context = GetWindowContext();
+  const bool retireGrant =
+      mStorageAccessGrant && (!aGranted || !context ||
+                              !mStorageAccessGrant->UpdateDeadline(
+                                  context->GetStoragePermissionDeadline(),
+                                  context->TimedDocumentGrant()));
+  if (retireGrant) {
+    auto grant = std::move(mStorageAccessGrant);
+    grant->Revoke();
+  }
   // Invalidate cached StorageAllowed field so that calls to GetLocalStorage
   // give us the updated localStorage object.
   ClearStorageAllowedCache();
 
   // Just reset the active cookie and storage principals
-  nsCOMPtr<nsICookieJarSettings> cjs;
   if (mDoc) {
-    cjs = mDoc->CookieJarSettings();
+    mDoc->ClearActiveCookieAndStoragePrincipals();
   }
   StorageAccess storageAccess = StorageAllowedForWindow(this);
-  if (ShouldPartitionStorage(storageAccess) &&
-      StoragePartitioningEnabled(storageAccess, cjs)) {
-    if (mDoc) {
-      mDoc->ClearActiveCookieAndStoragePrincipals();
-    }
-    // When storage access is granted the content process needs to request the
-    // updated cookie list from the parent process. Otherwise the site won't
-    // have access to unpartitioned cookies via document.cookie without a
-    // reload.
-    if (aGranted) {
-      nsIChannel* channel = mDoc->GetChannel();
-      if (channel) {
-        // The promise resolves when the updated cookie list has been received
-        // from the parent.
-        return ContentChild::UpdateCookieStatus(channel);
-      }
+  PropagateStorageAccessPermissionChangedToWorkers(
+      *this, WorkerStorageAccessState::FromDocument(mDoc, storageAccess));
+  if (aGranted && !retireGrant && mDoc &&
+      ShouldPartitionStorage(storageAccess) &&
+      StoragePartitioningEnabled(storageAccess, mDoc->CookieJarSettings())) {
+    if (nsIChannel* channel = mDoc->GetChannel()) {
+      return ContentChild::UpdateCookieStatus(channel);
     }
   }
 
-  PropagateStorageAccessPermissionGrantedToWorkers(*this);
-
-  // If we have a partitioned localStorage, it's time to replace it with a real
-  // one in order to receive notifications.
-
+  // Refresh an existing storage listener when the effective storage changes.
   if (mLocalStorage) {
     IgnoredErrorResult error;
-    GetLocalStorage(error);
-    if (NS_WARN_IF(error.Failed())) {
-      return MozPromise<bool, nsresult, true>::CreateAndReject(
-          error.StealNSResult(), __func__);
-    }
-
-    MOZ_ASSERT(mLocalStorage &&
-               mLocalStorage->Type() == Storage::eLocalStorage);
-
-    if (NextGenLocalStorageEnabled() && mListenerManager &&
-        mListenerManager->HasListenersFor(nsGkAtoms::onstorage)) {
-      auto object = static_cast<LSObject*>(mLocalStorage.get());
-
-      object->EnsureObserver();
+    Storage* storage = GetLocalStorage(error);
+    if (error.Failed()) {
+      if (aGranted) {
+        return GenericPromise::CreateAndReject(error.StealNSResult(), __func__);
+      }
+      mLocalStorage = nullptr;
+    } else if (storage && storage->Type() == Storage::eLocalStorage &&
+               NextGenLocalStorageEnabled() && mListenerManager &&
+               mListenerManager->HasListenersFor(nsGkAtoms::onstorage)) {
+      static_cast<LSObject*>(storage)->EnsureObserver();
     }
   }
 
@@ -7713,7 +7732,7 @@ RefPtr<GenericPromise> nsGlobalWindowInner::StorageAccessPermissionChanged(
   // When storage access is granted the content process needs to request the
   // updated cookie list from the parent process. Otherwise the site won't have
   // access to unpartitioned cookies via document.cookie without a reload.
-  if (aGranted) {
+  if (aGranted && mDoc) {
     nsIChannel* channel = mDoc->GetChannel();
     if (channel) {
       // The promise resolves when the updated cookie list has been received
@@ -7915,6 +7934,9 @@ nsPIDOMWindowInner::SaveStorageAccessPermissionGranted() {
   WindowContext* wc = GetWindowContext();
   if (wc) {
     (void)wc->SetUsingStorageAccess(true);
+    if (!wc->UsingStorageAccess()) {
+      return SaveStorageAccessPermissionRevoked();
+    }
   }
 
   return nsGlobalWindowInner::Cast(this)->StorageAccessPermissionChanged(true);
@@ -7924,7 +7946,10 @@ RefPtr<GenericPromise>
 nsPIDOMWindowInner::SaveStorageAccessPermissionRevoked() {
   WindowContext* wc = GetWindowContext();
   if (wc) {
+    wc->SetTimedDocumentGrant(nullptr);
+    ++mStorageAccessGeneration;
     (void)wc->SetUsingStorageAccess(false);
+    (void)wc->SetStoragePermissionDeadline(0);
   }
 
   return nsGlobalWindowInner::Cast(this)->StorageAccessPermissionChanged(false);
@@ -7936,7 +7961,7 @@ bool nsPIDOMWindowInner::UsingStorageAccess() {
     return false;
   }
 
-  return wc->GetUsingStorageAccess();
+  return wc->UsingStorageAccess();
 }
 
 WebIdentityHandler* nsPIDOMWindowInner::GetOrCreateWebIdentityHandler() {

@@ -2,16 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/*
- * This module is responsible for uploading pings to the server and persisting
- * pings that can't be send now.
- * Those pending pings are persisted on disk and sent at the next opportunity,
- * newest first.
- */
-
-import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
-
-import { ClientID } from "resource://gre/modules/ClientID.sys.mjs";
 import { Log } from "resource://gre/modules/Log.sys.mjs";
 
 import { TelemetryUtils } from "resource://gre/modules/TelemetryUtils.sys.mjs";
@@ -221,16 +211,6 @@ export var TelemetrySend = {
     TelemetrySendImpl.flushPingSenderBatch();
   },
 
-  /**
-   * Submit a ping for sending. This will:
-   * - send the ping right away if possible or
-   * - save the ping to disk and send it at the next opportunity
-   *
-   * @param {object} ping The ping data to send, must be serializable to JSON.
-   * @param {object} [aOptions] Options object.
-   * @param {boolean} [options.usePingSender=false] if true, send the ping using the PingSender.
-   * @return {Promise} Test-only - a promise that is resolved when the ping is sent or saved.
-   */
   submitPing(ping, options = {}) {
     options.usePingSender = options.usePingSender || false;
     return TelemetrySendImpl.submitPing(ping, options);
@@ -761,9 +741,9 @@ export var TelemetrySendImpl = {
 
     // Check the pending pings on disk now.
     try {
-      await this._checkPendingPings();
+      await lazy.TelemetryStorage.loadPendingPingList();
     } catch (ex) {
-      this._log.error("setup - _checkPendingPings rejected", ex);
+      this._log.error("setup - loading the pending ping list failed", ex);
     }
 
     // Enforce the pending pings storage quota. It could take a while so don't
@@ -774,12 +754,6 @@ export var TelemetrySendImpl = {
     SendScheduler.triggerSendingPings(true);
   },
 
-  /**
-   * Triggers the crash report annotations depending on the current
-   * configuration. This communicates to the crash reporter if it can send a
-   * crash ping or not. This method can be called safely before setup() has
-   * been called.
-   */
   _annotateCrashReport() {
     try {
       const cr = Cc["@mozilla.org/toolkit/crash-reporter;1"];
@@ -790,56 +764,12 @@ export var TelemetrySendImpl = {
         // eslint-disable-next-line mozilla/use-services
         const crs = cr.getService(Ci.nsICrashReporter);
 
-        let clientId = ClientID.getCachedClientID();
-        let profileGroupId = ClientID.getCachedProfileGroupID();
-        let server =
-          this._server ||
-          Services.prefs.getStringPref(
-            TelemetryUtils.Preferences.Server,
-            undefined
-          );
-
-        if (
-          !this.sendingEnabled() ||
-          !lazy.TelemetryReportingPolicy.canUpload()
-        ) {
-          // If we cannot send pings then clear the crash annotations
-          crs.removeCrashReportAnnotation("TelemetryClientId");
-          crs.removeCrashReportAnnotation("TelemetryProfileGroupId");
-          crs.removeCrashReportAnnotation("TelemetryServerURL");
-        } else {
-          crs.annotateCrashReport("TelemetryClientId", clientId);
-          crs.annotateCrashReport("TelemetryProfileGroupId", profileGroupId);
-          crs.annotateCrashReport("TelemetryServerURL", server);
-        }
+        crs.removeCrashReportAnnotation("TelemetryClientId");
+        crs.removeCrashReportAnnotation("TelemetryProfileGroupId");
+        crs.removeCrashReportAnnotation("TelemetryServerURL");
       }
     } catch (e) {
       // Ignore errors when crash reporting is disabled
-    }
-  },
-
-  /**
-   * Discard old pings from the pending pings and detect overdue ones.
-   *
-   * @return {boolean} True if we have overdue pings, false otherwise.
-   */
-  async _checkPendingPings() {
-    // Scan the pending pings - that gives us a list sorted by last modified, descending.
-    let infos = await lazy.TelemetryStorage.loadPendingPingList();
-    this._log.info("_checkPendingPings - pending ping count: " + infos.length);
-    if (!infos.length) {
-      this._log.trace("_checkPendingPings - no pending pings");
-      return;
-    }
-
-    const now = Policy.now();
-
-    // Submit the age of the pending pings.
-    for (let pingInfo of infos) {
-      const ageInDays = Utils.millisecondsToDays(
-        Math.abs(now.getTime() - pingInfo.lastModificationDate)
-      );
-      Glean.telemetry.pendingPingsAge.accumulateSingleSample(ageInDays);
     }
   },
 
@@ -949,94 +879,7 @@ export var TelemetrySendImpl = {
     }
   },
 
-  /**
-   * Spawn the PingSender process that sends a ping. This function does
-   * not return an error or throw, it only logs an error.
-   *
-   * Even if the function doesn't fail, it doesn't mean that the ping was
-   * successfully sent, as we have no control over the spawned process. If it,
-   * succeeds, the ping is eventually removed from the disk to prevent duplicated
-   * submissions.
-   *
-   * @param {string} pingId The id of the ping to send.
-   * @param {string} submissionURL The complete Telemetry-compliant URL for the ping.
-   */
-  _sendWithPingSender(pingId, submissionURL) {
-    this._log.trace(
-      "_sendWithPingSender - sending " + pingId + " to " + submissionURL
-    );
-    try {
-      const pingPath = PathUtils.join(
-        lazy.TelemetryStorage.pingDirectoryPath,
-        pingId
-      );
-      if (this._tooLateToSend) {
-        // We're in shutdown. Batch pings destined for pingsender.
-        this._log.trace("_sendWithPingSender - too late to send. Batching.");
-        this._pingSenderBatch.push({ url: submissionURL, path: pingPath });
-        return;
-      }
-      this.runPingSender([{ url: submissionURL, path: pingPath }]);
-    } catch (e) {
-      this._log.error("_sendWithPingSender - failed to submit ping", e);
-    }
-  },
-
-  submitPing(ping, options) {
-    ChromeUtils.addProfilerMarker(
-      "Ping Submit",
-      { category: "Telemetry" },
-      getPingMarkerString(ping) + `, options: ${JSON.stringify(options)}`
-    );
-    this._log.trace(
-      "submitPing - ping id: " +
-        ping.id +
-        ", options: " +
-        JSON.stringify(options)
-    );
-
-    if (!this.sendingEnabled(ping)) {
-      this._log.trace("submitPing - Telemetry is not allowed to send pings.");
-      return Promise.resolve();
-    }
-
-    // Send the ping using the PingSender, if requested and the user was
-    // notified of our policy. We don't support the pingsender on Android,
-    // so ignore this option on that platform (see bug 1335917).
-    // Moreover, if the OS is shutting down, we don't want to spawn the
-    // pingsender as it could unnecessarily slow down OS shutdown.
-    // Additionally, it could be be killed before it can complete its tasks,
-    // for example after successfully sending the ping but before removing
-    // the copy from the disk, resulting in receiving duplicate pings when
-    // Firefox restarts.
-    if (
-      options.usePingSender &&
-      !this._isOSShutdown &&
-      lazy.TelemetryReportingPolicy.canUpload() &&
-      AppConstants.platform != "android"
-    ) {
-      const url = this._buildSubmissionURL(ping);
-      // Serialize the ping to the disk and then spawn the PingSender.
-      return savePing(ping).then(() => this._sendWithPingSender(ping.id, url));
-    }
-
-    if (!this.canSendNow) {
-      // Sending is disabled or throttled, add this to the persisted pending pings.
-      this._log.trace(
-        "submitPing - can't send ping now, persisting to disk - " +
-          "canSendNow: " +
-          this.canSendNow
-      );
-      return savePing(ping);
-    }
-
-    // Let the scheduler trigger sending pings if possible.
-    // As a safety mechanism, this resets any currently active throttling.
-    this._log.trace("submitPing - can send pings, trying to send now");
-    this._currentPings.set(ping.id, ping);
-    SendScheduler.triggerSendingPings(true);
-    return Promise.resolve();
-  },
+  async submitPing() {},
 
   /**
    * Only used in tests.
@@ -1205,57 +1048,6 @@ export var TelemetrySendImpl = {
       return lazy.TelemetryStorage.removePendingPing(id);
     }
     return Promise.resolve();
-  },
-
-  _buildSubmissionURL(ping) {
-    const version = isV4PingFormat(ping)
-      ? AppConstants.TELEMETRY_PING_FORMAT_VERSION
-      : 1;
-    return this._server + this._getSubmissionPath(ping) + "?v=" + version;
-  },
-
-  _getSubmissionPath(ping) {
-    // The new ping format contains an "application" section, the old one doesn't.
-    let pathComponents;
-    if (isV4PingFormat(ping)) {
-      // We insert the Ping id in the URL to simplify server handling of duplicated
-      // pings.
-      let app = ping.application;
-      pathComponents = [
-        ping.id,
-        ping.type,
-        app.name,
-        app.version,
-        app.channel,
-        app.buildId,
-      ];
-    } else {
-      // This is a ping in the old format.
-      if (!("slug" in ping)) {
-        // That's odd, we don't have a slug. Generate one so that TelemetryStorage.sys.mjs works.
-        ping.slug = Utils.generateUUID();
-      }
-
-      // Do we have enough info to build a submission URL?
-      let payload = "payload" in ping ? ping.payload : null;
-      if (payload && "info" in payload) {
-        let info = ping.payload.info;
-        pathComponents = [
-          ping.slug,
-          info.reason,
-          info.appName,
-          info.appVersion,
-          info.appUpdateChannel,
-          info.appBuildID,
-        ];
-      } else {
-        // Only use the UUID as the slug.
-        pathComponents = [ping.slug];
-      }
-    }
-
-    let slug = pathComponents.join("/");
-    return "/submit/telemetry/" + slug;
   },
 
   async _doPing() {},

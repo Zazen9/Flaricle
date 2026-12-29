@@ -48,6 +48,8 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
         "TestGtkDragDrop.cpp",
         "TestSourceSurfaceToPixbuf.cpp",
     ]
+    if CONFIG["MOZ_ENABLE_V4L2"]:
+        UNIFIED_SOURCES += ["TestV4L2Report.cpp"]
 
 FINAL_LIBRARY = "xul-gtest"
 
@@ -69,6 +71,7 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "cocoa":
 if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
     LOCAL_INCLUDES += [
         "/gfx/layers",
+        "/widget/gtk",
     ]
 
     CXXFLAGS += CONFIG["MOZ_GTK3_CFLAGS"]

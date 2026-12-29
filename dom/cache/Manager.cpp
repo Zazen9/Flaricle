@@ -13,6 +13,7 @@
 #include "mozilla/Mutex.h"
 #include "mozilla/StaticMutex.h"
 #include "mozilla/StaticPtr.h"
+#include "mozilla/TimedStoragePermission.h"
 #include "mozilla/dom/InternalResponse.h"
 #include "mozilla/dom/cache/CacheTypes.h"
 #include "mozilla/dom/cache/Context.h"
@@ -45,6 +46,14 @@ using mozilla::dom::quota::ClientDirectoryLock;
 using mozilla::dom::quota::ScopedLogExtraInfo;
 
 namespace {
+
+nsresult CommitCacheWrite(mozStorageTransaction& aTransaction,
+                          uint64_t aStorageGrantGeneration) {
+  if (TimedStoragePermissionWriter::IsRevoked(aStorageGrantGeneration)) {
+    return NS_ERROR_DOM_SECURITY_ERR;
+  }
+  return aTransaction.Commit();
+}
 
 template <typename Callable>
 nsresult MaybeUpdatePaddingFile(nsIFile* aBaseDir, mozIStorageConnection* aConn,
@@ -842,28 +851,30 @@ class Manager::CachePutAllAction final : public DBAction {
  public:
   CachePutAllAction(
       SafeRefPtr<Manager> aManager, ListenerId aListenerId, CacheId aCacheId,
-      const nsTArray<CacheRequestResponse>& aPutList,
+      const CachePutAllArgs& aArgs,
       const nsTArray<nsCOMPtr<nsIInputStream>>& aRequestStreamList,
       const nsTArray<nsCOMPtr<nsIInputStream>>& aResponseStreamList)
       : DBAction(DBAction::Existing),
         mManager(std::move(aManager)),
         mListenerId(aListenerId),
         mCacheId(aCacheId),
-        mList(aPutList.Length()),
+        mStorageGrantGeneration(aArgs.storageGrantGeneration()),
+        mList(aArgs.requestResponseList().Length()),
         mExpectedAsyncCopyCompletions(1),
         mAsyncResult(NS_OK),
         mMutex("cache::Manager::CachePutAllAction"),
         mUpdatedPaddingSize(0),
         mDeletedPaddingSize(0) {
-    MOZ_DIAGNOSTIC_ASSERT(!aPutList.IsEmpty());
-    MOZ_DIAGNOSTIC_ASSERT(aPutList.Length() == aRequestStreamList.Length());
-    MOZ_DIAGNOSTIC_ASSERT(aPutList.Length() == aResponseStreamList.Length());
+    const auto& putList = aArgs.requestResponseList();
+    MOZ_DIAGNOSTIC_ASSERT(!putList.IsEmpty());
+    MOZ_DIAGNOSTIC_ASSERT(putList.Length() == aRequestStreamList.Length());
+    MOZ_DIAGNOSTIC_ASSERT(putList.Length() == aResponseStreamList.Length());
 
-    for (uint32_t i = 0; i < aPutList.Length(); ++i) {
+    for (uint32_t i = 0; i < putList.Length(); ++i) {
       Entry* entry = mList.AppendElement();
-      entry->mRequest = aPutList[i].request();
+      entry->mRequest = putList[i].request();
       entry->mRequestStream = aRequestStreamList[i];
-      entry->mResponse = aPutList[i].response();
+      entry->mResponse = putList[i].response();
       entry->mResponseStream = aResponseStreamList[i];
     }
   }
@@ -982,6 +993,11 @@ class Manager::CachePutAllAction final : public DBAction {
       return;
     }
 
+    if (TimedStoragePermissionWriter::IsRevoked(mStorageGrantGeneration)) {
+      DoResolve(NS_ERROR_DOM_SECURITY_ERR);
+      return;
+    }
+
     // Destroy the transaction before DoResolve() so that its leftover
     // transaction check only catches a failed commit, which
     // mozStorageTransaction does not roll back.
@@ -1048,7 +1064,9 @@ class Manager::CachePutAllAction final : public DBAction {
       // Update padding file when it's necessary
       QM_TRY(MOZ_TO_RESULT(MaybeUpdatePaddingFile(
           mDBDir, mConn, mUpdatedPaddingSize, mDeletedPaddingSize,
-          [&trans]() mutable { return trans.Commit(); })));
+          [this, &trans] {
+            return CommitCacheWrite(trans, mStorageGrantGeneration);
+          })));
 
       return NS_OK;
     }();
@@ -1257,6 +1275,7 @@ class Manager::CachePutAllAction final : public DBAction {
   // Set on initiating thread, read on target thread.  State machine guarantees
   // these are not modified while being read by the target thread.
   const CacheId mCacheId;
+  const uint64_t mStorageGrantGeneration;
   nsTArray<Entry> mList;
   uint32_t mExpectedAsyncCopyCompletions;
 
@@ -1320,7 +1339,9 @@ class Manager::CacheDeleteAction final : public Manager::BaseAction {
     QM_TRY(MOZ_TO_RESULT(MaybeUpdatePaddingFile(
                aDBDir, aConn, /* aIncreaceSize */ 0,
                mDeletionInfo.mDeletedPaddingSize,
-               [&trans]() mutable { return trans.Commit(); })),
+               [this, &trans] {
+                 return CommitCacheWrite(trans, mArgs.storageGrantGeneration());
+               })),
            QM_PROPAGATE, [this](const nsresult) { mSuccess = false; });
 
     return NS_OK;
@@ -1580,7 +1601,8 @@ class Manager::StorageOpenAction final : public Manager::BaseAction {
     QM_TRY(MOZ_TO_RESULT(
         db::StoragePutCache(*aConn, mNamespace, mArgs.key(), mCacheId)));
 
-    QM_TRY(MOZ_TO_RESULT(trans.Commit()));
+    QM_TRY(
+        MOZ_TO_RESULT(CommitCacheWrite(trans, mArgs.storageGrantGeneration())));
 
     MOZ_DIAGNOSTIC_ASSERT(mCacheId != INVALID_CACHE_ID);
     return NS_OK;
@@ -1643,7 +1665,8 @@ class Manager::StorageDeleteAction final : public Manager::BaseAction {
     }
 #endif
 
-    QM_TRY(MOZ_TO_RESULT(trans.Commit()));
+    QM_TRY(
+        MOZ_TO_RESULT(CommitCacheWrite(trans, mArgs.storageGrantGeneration())));
 
     mCacheDeleted = true;
     return NS_OK;
@@ -2132,8 +2155,7 @@ void Manager::ExecuteOpenStream(Listener* aListener,
 }
 
 void Manager::ExecutePutAll(
-    Listener* aListener, CacheId aCacheId,
-    const nsTArray<CacheRequestResponse>& aPutList,
+    Listener* aListener, CacheId aCacheId, const CachePutAllArgs& aArgs,
     const nsTArray<nsCOMPtr<nsIInputStream>>& aRequestStreamList,
     const nsTArray<nsCOMPtr<nsIInputStream>>& aResponseStreamList) {
   NS_ASSERT_OWNINGTHREAD(Manager);
@@ -2149,7 +2171,7 @@ void Manager::ExecutePutAll(
 
   ListenerId listenerId = SaveListener(aListener);
   pinnedContext->Dispatch(MakeSafeRefPtr<CachePutAllAction>(
-      SafeRefPtrFromThis(), listenerId, aCacheId, aPutList, aRequestStreamList,
+      SafeRefPtrFromThis(), listenerId, aCacheId, aArgs, aRequestStreamList,
       aResponseStreamList));
 }
 

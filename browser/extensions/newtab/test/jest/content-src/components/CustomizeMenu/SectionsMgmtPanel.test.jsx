@@ -9,7 +9,7 @@ import { INITIAL_STATE, reducers } from "common/Reducers.sys.mjs";
 import { SectionsMgmtPanel } from "content-src/components/CustomizeMenu/SectionsMgmtPanel/SectionsMgmtPanel";
 
 // Note: The visibility of this component is controlled by the mayHaveTopicSections prop
-// which is computed from these prefs in Base.jsx:
+// which is computed from these prefs in Base.tsx:
 // - discoverystream.sections.enabled
 // - discoverystream.topicLabels.enabled
 // - discoverystream.sections.customizeMenuPanel.enabled

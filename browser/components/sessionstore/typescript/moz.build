@@ -1,0 +1,18 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+FINAL_TARGET = "dist/bin/moz-src/browser/components/sessionstore"
+
+for module in ["StartupPerformance.sys", "TabGroupIntegrity.sys"]:
+    GeneratedFile(
+        module + ".mjs",
+        script="/browser/tools/emit-typescript.py",
+        inputs=["../" + module + ".ts"],
+        extra_deps=[
+            "/browser/tools/emit-typescript.cjs",
+            "/third_party/node/vendor-inputs.hash",
+            "../generated/" + module + ".mjs",
+        ],
+    )
+    FINAL_TARGET_FILES += ["!" + module + ".mjs"]

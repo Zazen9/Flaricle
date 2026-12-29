@@ -118,8 +118,8 @@ class RuntimeService final : public nsIObserver {
 
   void ResumeWorkersForWindow(const nsPIDOMWindowInner& aWindow);
 
-  void PropagateStorageAccessPermissionGranted(
-      const nsPIDOMWindowInner& aWindow);
+  void PropagateStorageAccessPermissionChanged(
+      const nsPIDOMWindowInner& aWindow, WorkerStorageAccessState aState);
 
   void UpdateTimezoneOverrideForWorkers(const nsPIDOMWindowInner& aWindow,
                                         const nsAString& aTimezone);

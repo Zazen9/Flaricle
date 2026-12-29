@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { CUSTOMIZE_SUBPANELS } from "./constants.mjs";
+import { CUSTOMIZE_SUBPANELS } from "./constants";
 
 interface PanelState {
   showing: boolean;
@@ -13,6 +13,15 @@ interface ThemePicker extends HTMLElement {
   layout?: string;
   shown(): void;
 }
+
+const THEME_PICKER_ELEMENTS = [
+  "chrome://global/content/elements/moz-visual-picker.mjs",
+  "chrome://global/content/elements/moz-segmented-control.mjs",
+  "chrome://global/content/elements/theme-picker.mjs",
+];
+
+const THEME_PICKER_FTL = "toolkit/global/theme-picker.ftl";
+let themePickerElementsLoaded = false;
 
 const THEME_PICKER_TAG = "theme-picker";
 
@@ -90,5 +99,26 @@ export function notifyThemePickersOnTransition(
         isVisible(getCurrentProps())
       );
     }
+  }
+}
+
+/**
+ * Pulls in the THEME_PICKER_ELEMENTS dependencies the first time the customize
+ * panel is opened with the theme picker enabled.
+ *
+ * The element's own `insertFTLIfNeeded` does not run in the newtab content
+ * context (no `MozXULElement`), so its ftl is registered here. Rejections are
+ * swallowed so a load failure leaves the panel without a theme picker rather
+ * than raising an unhandled rejection.
+ */
+export function loadThemePickerElements() {
+  if (themePickerElementsLoaded) {
+    return;
+  }
+  themePickerElementsLoaded = true;
+  document.l10n?.addResourceIds([THEME_PICKER_FTL]);
+  for (const url of THEME_PICKER_ELEMENTS) {
+    // eslint-disable-next-line no-unsanitized/method
+    import(/* webpackIgnore: true */ url).catch(() => {});
   }
 }

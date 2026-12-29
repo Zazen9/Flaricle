@@ -210,8 +210,9 @@ class WindowGlobalChild final : public WindowGlobalActor,
   mozilla::ipc::IPCResult RecvNotifyAudioSessionStateChanged(
       const dom::AudioSessionState& aState);
 
-  mozilla::ipc::IPCResult RecvNotifyPermissionChange(const nsCString& aType,
-                                                     uint32_t aPermission);
+  mozilla::ipc::IPCResult RecvNotifyPermissionChange(
+      const nsCString& aType, uint32_t aPermission, int64_t aDeadline,
+      mozilla::ipc::ReadOnlySharedMemoryHandle&& aGrant);
 
   // TODO: Use MOZ_CAN_RUN_SCRIPT when it gains IPDL support (bug 1539864)
   MOZ_CAN_RUN_SCRIPT_BOUNDARY mozilla::ipc::IPCResult RecvProcessCloseRequest(

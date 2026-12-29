@@ -8,6 +8,7 @@
 #include "mozilla/OriginAttributes.h"
 #include "mozilla/OriginTrials.h"
 #include "mozilla/StorageAccess.h"
+#include "mozilla/TimedStoragePermission.h"
 #include "mozilla/UniquePtr.h"
 #include "mozilla/dom/ChannelInfo.h"
 #include "mozilla/dom/OffThreadCSPContext.h"
@@ -162,6 +163,9 @@ struct WorkerLoadInfoData {
   StorageAccess mStorageAccess;
   bool mUseRegularPrincipal;
   bool mUsingStorageAccess;
+  bool StoragePermissionExpired() const;
+  int64_t mStoragePermissionDeadline = 0;
+  RefPtr<TimedStoragePermissionReader> mTimedDocumentGrant;
   bool mSerialAllowed;
   bool mServiceWorkersTestingInWindow;
   bool mShouldResistFingerprinting;

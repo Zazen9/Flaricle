@@ -280,7 +280,7 @@ export const SectionsManager = {
 
   /**
    * Sets each card in highlights' context menu options based on the card's type.
-   * (See types.mjs for a list of types)
+   * (See types.ts for a list of types)
    *
    * @param rows section rows containing a type for each card
    */

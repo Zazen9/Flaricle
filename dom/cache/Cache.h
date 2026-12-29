@@ -5,6 +5,7 @@
 #ifndef mozilla_dom_cache_Cache_h
 #define mozilla_dom_cache_Cache_h
 
+#include "mozilla/dom/StorageAccessGrant.h"
 #include "mozilla/dom/cache/TypeUtils.h"
 #include "mozilla/dom/cache/Types.h"
 #include "nsCOMPtr.h"
@@ -49,7 +50,8 @@ class Cache final : public nsISupports,
                     public TypeUtils,
                     public CacheChildListener {
  public:
-  Cache(nsIGlobalObject* aGlobal, CacheChild* aActor, Namespace aNamespace);
+  Cache(nsIGlobalObject* aGlobal, CacheChild* aActor, Namespace aNamespace,
+        StorageAccessGrant* aGrant);
 
   static bool CachesEnabled(JSContext* aCx, JSObject*);
 
@@ -102,6 +104,7 @@ class Cache final : public nsISupports,
 
   // Called when we're destroyed or CCed.
   void DisconnectFromActor();
+  bool CanUseActor(ErrorResult& aRv) const;
 
   already_AddRefed<Promise> ExecuteOp(AutoChildOpArgs& aOpArgs,
                                       ErrorResult& aRv);
@@ -117,6 +120,7 @@ class Cache final : public nsISupports,
   OpenMode GetOpenMode() const;
 
   nsCOMPtr<nsIGlobalObject> mGlobal;
+  const RefPtr<StorageAccessGrant> mStorageAccessGrant;
   CacheChild* mActor;
   const Namespace mNamespace;
 

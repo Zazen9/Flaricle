@@ -439,7 +439,8 @@ class WorkerPrivate final
 
   bool ThawInternal();
 
-  void PropagateStorageAccessPermissionGrantedInternal();
+  void PropagateStorageAccessPermissionChangedInternal(
+      WorkerStorageAccessState aState);
 
   void TraverseTimeouts(nsCycleCollectionTraversalCallback& aCallback);
 
@@ -985,7 +986,7 @@ class WorkerPrivate final
     return mLoadInfo.mPartitionedPrincipal;
   }
 
-  nsIPrincipal* GetEffectiveStoragePrincipal() const;
+  nsIPrincipal* GetEffectiveStoragePrincipal();
 
   nsILoadGroup* GetLoadGroup() const {
     AssertIsOnMainThread();
@@ -1074,6 +1075,9 @@ class WorkerPrivate final
 
   mozilla::StorageAccess StorageAccess() const {
     AssertIsOnWorkerThread();
+    if (StoragePermissionExpired()) {
+      return mozilla::StorageAccess::eDeny;
+    }
     if (mLoadInfo.mUsingStorageAccess) {
       return mozilla::StorageAccess::eAllow;
     }
@@ -1083,13 +1087,25 @@ class WorkerPrivate final
 
   bool UseRegularPrincipal() const {
     AssertIsOnWorkerThread();
-    return mLoadInfo.mUseRegularPrincipal;
+    return mLoadInfo.mUseRegularPrincipal && !StoragePermissionExpired();
   }
 
   bool UsingStorageAccess() const {
     AssertIsOnWorkerThread();
-    return mLoadInfo.mUsingStorageAccess;
+    return mLoadInfo.mUsingStorageAccess && !StoragePermissionExpired();
   }
+
+  TimedStoragePermissionReader* TimedDocumentGrant() const {
+    AssertIsOnWorkerThread();
+    return mLoadInfo.mTimedDocumentGrant;
+  }
+
+  int64_t StoragePermissionDeadline() const {
+    AssertIsOnWorkerThread();
+    return mLoadInfo.mStoragePermissionDeadline;
+  }
+
+  bool StoragePermissionExpired() const;
 
   bool SerialAllowed() const {
     AssertIsOnWorkerThread();
@@ -1145,7 +1161,7 @@ class WorkerPrivate final
 
   bool Thaw(const nsPIDOMWindowInner* aWindow);
 
-  void PropagateStorageAccessPermissionGranted();
+  void PropagateStorageAccessPermissionChanged(WorkerStorageAccessState aState);
 
   void EnableDebugger();
 

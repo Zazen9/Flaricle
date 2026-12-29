@@ -35,10 +35,11 @@ class CacheChild final : public PCacheChild, public CacheActorChild {
 
   template <typename PromiseType>
   void ExecuteOp(nsIGlobalObject* aGlobal, PromiseType& aPromise,
-                 nsISupports* aParent, const CacheOpArgs& aArgs) {
+                 nsISupports* aParent, const CacheOpArgs& aArgs,
+                 StorageAccessGrant* aGrant = nullptr) {
     MOZ_ALWAYS_TRUE(SendPCacheOpConstructor(
         new CacheOpChild(GetWorkerRefPtr().clonePtr(), aGlobal, aParent,
-                         aPromise, this),
+                         aPromise, this, aGrant),
         aArgs));
   }
 
