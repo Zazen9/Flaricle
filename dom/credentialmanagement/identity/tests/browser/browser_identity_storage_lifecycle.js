@@ -28,7 +28,7 @@ add_setup(async function () {
       ["dom.storage_access.auto_grants", false],
       [
         "network.cookie.cookieBehavior",
-        Ci.nsICookieService.BEHAVIOR_REJECT_TRACKER_AND_PARTITION_FOREIGN,
+        Ci.nsICookieService.BEHAVIOR_PARTITION_FOREIGN,
       ],
     ],
   });
