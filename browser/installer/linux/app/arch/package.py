@@ -54,6 +54,11 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path, help="New packaging directory")
     parser.add_argument("--release", type=int, default=1, help="Pacman pkgrel")
+    parser.add_argument(
+        "--nodeps",
+        action="store_true",
+        help="Skip installed Arch dependency checks when repacking on another distribution",
+    )
     signing = parser.add_mutually_exclusive_group(required=True)
     signing.add_argument("--key", help="Package signing key fingerprint")
     signing.add_argument("--unsigned", action="store_true", help="Local checks only")
@@ -81,6 +86,8 @@ def main():
     for name in ("PKGDEST", "SRCDEST", "BUILDDIR", "LOGDEST"):
         env[name] = str(output)
     flags = ["--sign", "--key", args.key] if args.key else ["--nosign"]
+    if args.nodeps:
+        flags.append("--nodeps")
     subprocess.run(["makepkg", *flags], cwd=output, env=env, check=True)
     (package,) = output.glob("flaricle-*.pkg.tar.zst")
     if args.key:

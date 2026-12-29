@@ -9,12 +9,6 @@ on:
       arch:
         type: string
         required: true
-      image:
-        type: string
-        required: true
-      keyring:
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -34,42 +28,65 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Identify browser sources
+        id: source
+        run: |
+          digest=$(git ls-files --stage -z -- . ':!.github/workflows/package-*.yml' ':!browser/installer/linux/app/arch/package.py' ':!browser/installer/linux/app/arch/PKGBUILD.in' | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Restore matching browser archive
+        id: archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: obj-flaricle-arch/dist/firefox-*.tar.xz
+          key: browser-v1-${{ inputs.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ steps.source.outputs.digest }}
       - name: Bootstrap desktop build
+        if: steps.archive.outputs.cache-hit != 'true'
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           ./mach --no-interactive bootstrap --application-choice browser
       - name: Build and package browser
+        if: steps.archive.outputs.cache-hit != 'true'
         run: |
           ./mach build
           ./mach package
-      - name: Build unsigned pacman package
+      - name: Save browser archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flaricle-browser-${{ inputs.arch }}
+          path: obj-flaricle-arch/dist/firefox-*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+
+  package:
+    needs: build
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: browser/installer/linux/app/arch
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: flaricle-browser-${{ inputs.arch }}
+          path: input
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends makepkg pacman-package-manager libarchive-tools binutils fakeroot file zstd
+      - name: Build and verify pacman package
         env:
-          ARCH_IMAGE: ${{ inputs.image }}
-          ARCH_KEYRING: ${{ inputs.keyring }}
           PACKAGE_ARCH: ${{ inputs.arch }}
         run: |
           test "$(uname -m)" = "$PACKAGE_ARCH"
-          archives=(obj-flaricle-arch/dist/firefox-*.tar.xz)
-          test "${#archives[@]}" -eq 1
-          mkdir -p "$RUNNER_TEMP/flaricle-packages"
-          docker run --rm --env ARCH_KEYRING --env "BUILDER_UID=$(id -u)" \
-            --volume "$PWD/${archives[0]}:/input/browser.tar.xz:ro" \
-            --volume "$PWD/browser/installer/linux/app/arch:/recipe:ro" \
-            --volume "$RUNNER_TEMP/flaricle-packages:/output" \
-            "$ARCH_IMAGE" bash -euc '
-              pacman-key --init
-              pacman-key --populate "$ARCH_KEYRING"
-              source /recipe/PKGBUILD.in
-              pacman -Syu --needed --noconfirm base-devel python "${depends[@]}"
-              useradd --create-home --uid "$BUILDER_UID" builder
-              runuser -u builder -- python /recipe/package.py /input/browser.tar.xz /output/build --unsigned
-            '
-      - name: Upload browser archive and pacman package
+          python3 browser/installer/linux/app/arch/package.py input/firefox-*.tar.xz output --unsigned --nodeps
+          metadata=$(bsdtar -xOf output/flaricle-*.pkg.tar.zst .PKGINFO)
+          grep -Fx "arch = $PACKAGE_ARCH" <<< "$metadata"
+          grep -Fx 'pkgname = flaricle' <<< "$metadata"
+          grep -Fx 'depend = gtk3' <<< "$metadata"
+      - name: Upload pacman package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flaricle-linux-${{ inputs.arch }}-${{ github.sha }}
-          path: |
-            obj-flaricle-arch/dist/firefox-*.tar.xz
-            ${{ runner.temp }}/flaricle-packages/build/flaricle-*.pkg.tar.zst
+          name: flaricle-pacman-${{ inputs.arch }}
+          path: output/flaricle-*.pkg.tar.zst
           if-no-files-found: error
           compression-level: 0

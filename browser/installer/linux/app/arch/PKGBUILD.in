@@ -36,7 +36,7 @@ package() {
   done
 
   install -dm755 "$pkgdir/usr/lib/flaricle" "$pkgdir/usr/bin"
-  cp -a firefox/. "$pkgdir/usr/lib/flaricle/"
+  cp -a --no-preserve=ownership firefox/. "$pkgdir/usr/lib/flaricle/"
   ln -s ../lib/flaricle/firefox "$pkgdir/usr/bin/flaricle"
   install -Dm644 flaricle.desktop "$pkgdir/usr/share/applications/flaricle.desktop"
   for size in 16 32 48 64 128; do

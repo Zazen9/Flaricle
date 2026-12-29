@@ -13,5 +13,3 @@ jobs:
     with:
       runner: ubuntu-24.04
       arch: x86_64
-      image: archlinux:base
-      keyring: archlinux
