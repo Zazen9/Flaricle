@@ -1,0 +1,75 @@
+name: Build Linux package
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      arch:
+        type: string
+        required: true
+      image:
+        type: string
+        required: true
+      keyring:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    env:
+      MOZCONFIG: ${{ github.workspace }}/browser/installer/linux/app/arch/mozconfig
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - name: Make room on the hosted runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h .
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Bootstrap desktop build
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          ./mach --no-interactive bootstrap --application-choice browser
+      - name: Build and package browser
+        run: |
+          ./mach build
+          ./mach package
+      - name: Build unsigned pacman package
+        env:
+          ARCH_IMAGE: ${{ inputs.image }}
+          ARCH_KEYRING: ${{ inputs.keyring }}
+          PACKAGE_ARCH: ${{ inputs.arch }}
+        run: |
+          test "$(uname -m)" = "$PACKAGE_ARCH"
+          archives=(obj-flaricle-arch/dist/firefox-*.tar.xz)
+          test "${#archives[@]}" -eq 1
+          mkdir -p "$RUNNER_TEMP/flaricle-packages"
+          docker run --rm --env ARCH_KEYRING --env "BUILDER_UID=$(id -u)" \
+            --volume "$PWD/${archives[0]}:/input/browser.tar.xz:ro" \
+            --volume "$PWD/browser/installer/linux/app/arch:/recipe:ro" \
+            --volume "$RUNNER_TEMP/flaricle-packages:/output" \
+            "$ARCH_IMAGE" bash -euc '
+              pacman-key --init
+              pacman-key --populate "$ARCH_KEYRING"
+              source /recipe/PKGBUILD.in
+              pacman -Syu --needed --noconfirm base-devel python "${depends[@]}"
+              useradd --create-home --uid "$BUILDER_UID" builder
+              runuser -u builder -- python /recipe/package.py /input/browser.tar.xz /output/build --unsigned
+            '
+      - name: Upload browser archive and pacman package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flaricle-linux-${{ inputs.arch }}-${{ github.sha }}
+          path: |
+            obj-flaricle-arch/dist/firefox-*.tar.xz
+            ${{ runner.temp }}/flaricle-packages/build/flaricle-*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0

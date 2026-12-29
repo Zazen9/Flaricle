@@ -1,0 +1,13 @@
+name: Package Linux ARM64 and x86-64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    uses: ./.github/workflows/package-arm64.yml
+  x86-64:
+    uses: ./.github/workflows/package-x86-64.yml
